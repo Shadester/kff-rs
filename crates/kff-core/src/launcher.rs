@@ -5,6 +5,8 @@ use crate::{Error, Event, Port, Report, Result};
 use std::time::Duration;
 
 const MAX_WAITS: usize = 100;
+/// What the launcher needs to load a byte, measured.
+const BYTE_CYCLES: usize = 41;
 
 const NOT_ANSWERING: &str = "no reply from the launcher. USB is only active while the launcher \
      shows on the C64 (or after `Load`/F7); try `kff reset`";
@@ -60,7 +62,8 @@ pub async fn send_prg<P: Port>(
         }
         let n = request.min(data.len() - sent);
         port.write_all(&(n as u16).to_le_bytes(), timeout).await?;
-        port.write_all(&data[sent..sent + n], timeout).await?;
+        port.write_paced(&data[sent..sent + n], n * BYTE_CYCLES, timeout)
+            .await?;
         sent += n;
         report(Event::Progress {
             done: sent,

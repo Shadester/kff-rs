@@ -327,20 +327,45 @@ fn literals(old: &[u8], new: &[u8], address: u16, out: &mut Vec<u8>) {
     }
 }
 
-/// About how many cycles the C64 needs for records, counted from `term.s`.
-fn cycles(mut records: &[u8]) -> usize {
-    let mut sum = 0;
-    while let [length, _, hi, rest @ ..] = records {
+/// The size of each record and about how many cycles the C64 needs for it, counted
+/// from `term.s`.
+fn costs(mut records: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
+    std::iter::from_fn(move || {
+        let [length, _, hi, ..] = records else {
+            return None;
+        };
         let n = usize::from(*length);
         let (size, cost) = if hi & 0x80 != 0 {
-            (2 * n, 140 + 184 * n)
+            (3 + 2 * n, 140 + 184 * n)
         } else {
-            (n, 100 + 24 * n)
+            (3 + n, 100 + 24 * n)
         };
-        sum += cost;
-        records = &rest[size..];
+        records = &records[size..];
+        Some((size, cost))
+    })
+}
+
+fn cycles(records: &[u8]) -> usize {
+    costs(records).map(|(_, cost)| cost).sum()
+}
+
+/// Sends records and the 0 that ends a frame, as fast as the C64 takes them.
+fn send(port: &mut impl Port, records: &[u8], timeout: Duration) -> Result<()> {
+    let mut left = records;
+    let (mut size, mut cost) = (0, 0);
+    let mut write = |part: &[u8], cost| block_on(port.write_paced(part, cost, Some(timeout)));
+    for (n, cycles) in costs(records) {
+        size += n;
+        cost += cycles;
+        // Not a packet for each tiny record
+        if size >= 32 {
+            let (part, rest) = left.split_at(size);
+            write(part, cost)?;
+            left = rest;
+            (size, cost) = (0, 0);
+        }
     }
-    sum
+    write(&[left, &[0]].concat(), cost)
 }
 
 /// The records that turn `old` into `new`. Each run of changed cells goes as
@@ -777,14 +802,13 @@ pub fn run(
                     records.extend(clear(&font, theme));
                 }
             }
-            records.push(0);
-            block_on(port.write_all(&records, Some(timeout)))?;
+            send(port, &records, timeout)?;
             waiting = Some(Instant::now());
             continue;
         }
 
         if let Some(rest) = rest.take() {
-            block_on(port.write_all(&rest, Some(timeout)))?;
+            send(port, &rest, timeout)?;
             waiting = Some(Instant::now());
             continue;
         }
@@ -809,15 +833,16 @@ pub fn run(
             changed = false;
             gathering = None;
             let new = render(&font, parser.screen(), theme);
-            let (rows, mut frame) = update(&font, &shown, &new);
-            if rows.is_some() || !frame.is_empty() {
-                frame.push(0);
-                if let Some(rows) = rows {
-                    let mut record = vec![rows.len() as u8, 0, 0];
-                    record.extend_from_slice(&rows);
-                    rest = Some(std::mem::replace(&mut frame, record));
-                }
-                block_on(port.write_all(&frame, Some(timeout)))?;
+            let (rows, frame) = update(&font, &shown, &new);
+            if let Some(rows) = rows {
+                // The C64 answers this without a 0 at the end.
+                let record = [&[ROWS as u8, 0, 0], &rows[..]].concat();
+                block_on(port.write_all(&record, Some(timeout)))?;
+                rest = Some(frame);
+                shown = new;
+                waiting = Some(Instant::now());
+            } else if !frame.is_empty() {
+                send(port, &frame, timeout)?;
                 shown = new;
                 waiting = Some(Instant::now());
             }

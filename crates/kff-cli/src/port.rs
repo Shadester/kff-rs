@@ -65,7 +65,17 @@ fn io_error(e: impl std::fmt::Display) -> Error {
     Error::Io(e.to_string())
 }
 
-pub struct Serial(Box<dyn SerialPort>);
+/// How long before the C64 needs them bytes are sent: enough for a late wake-up.
+const LEAD: Duration = Duration::from_millis(2);
+/// The time of a cycle with the VIC and the KERNAL interrupt, which take about 15 %
+/// of them. Measured on a PAL C64; when it is too short, the buffer fills up.
+const CYCLE: Duration = Duration::from_nanos(1170);
+
+pub struct Serial {
+    port: Box<dyn SerialPort>,
+    /// When the C64 has taken all that `write_paced` sent.
+    done: Instant,
+}
 
 impl Serial {
     pub fn open(path: &str, baud: u32) -> Result<Self> {
@@ -73,7 +83,8 @@ impl Serial {
             .open()
             .map_err(|e| Error::Io(format!("cannot open {path}: {e}")))?;
         port.clear(ClearBuffer::All).map_err(io_error)?;
-        Ok(Serial(port))
+        let done = Instant::now();
+        Ok(Serial { port, done })
     }
 
     /// Opens a port that has just come back; it can be refused at first, for
@@ -90,7 +101,7 @@ impl Serial {
 
     fn set_timeout(&mut self, timeout: Option<Duration>) -> Result<()> {
         // Waiting forever is done by repeating a one second wait.
-        self.0
+        self.port
             .set_timeout(timeout.unwrap_or(Duration::from_secs(1)))
             .map_err(io_error)
     }
@@ -100,7 +111,7 @@ impl Port for Serial {
     async fn read(&mut self, buf: &mut [u8], timeout: Option<Duration>) -> Result<usize> {
         self.set_timeout(timeout)?;
         loop {
-            match self.0.read(buf) {
+            match self.port.read(buf) {
                 Ok(0) if !buf.is_empty() => return Err(Error::Io("port closed".into())),
                 Ok(n) => return Ok(n),
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
@@ -117,7 +128,7 @@ impl Port for Serial {
     async fn write_all(&mut self, mut data: &[u8], timeout: Option<Duration>) -> Result<()> {
         self.set_timeout(timeout)?;
         while !data.is_empty() {
-            match self.0.write(data) {
+            match self.port.write(data) {
                 Ok(0) => return Err(Error::Io("port closed".into())),
                 Ok(n) => data = &data[n..],
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
@@ -128,6 +139,24 @@ impl Port for Serial {
                 }
                 Err(e) => return Err(io_error(e)),
             }
+        }
+        Ok(())
+    }
+
+    async fn write_paced(
+        &mut self,
+        data: &[u8],
+        cycles: usize,
+        timeout: Option<Duration>,
+    ) -> Result<()> {
+        for part in data.chunks(32) {
+            let now = Instant::now();
+            if let Some(early) = self.done.checked_duration_since(now + LEAD) {
+                sleep(early);
+            }
+            self.write_all(part, timeout).await?;
+            let cycles = (cycles * part.len()).div_ceil(data.len());
+            self.done = self.done.max(now) + CYCLE * cycles as u32;
         }
         Ok(())
     }

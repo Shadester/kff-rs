@@ -66,6 +66,18 @@ pub trait Port {
     /// Writes all of `data`. The timeout applies to each stall, not the total.
     async fn write_all(&mut self, data: &[u8], timeout: Option<Duration>) -> Result<()>;
 
+    /// Like `write_all`, for data that the C64 needs about `cycles` to take. The cartridge
+    /// moves all bytes that wait in its buffer each time the C64 takes one, so a full
+    /// buffer halves the speed. A port that can wait sends no sooner than needed.
+    async fn write_paced(
+        &mut self,
+        data: &[u8],
+        _cycles: usize,
+        timeout: Option<Duration>,
+    ) -> Result<()> {
+        self.write_all(data, timeout).await
+    }
+
     /// Fills `buf` completely or fails. `what` names the expected data.
     async fn read_exact(
         &mut self,

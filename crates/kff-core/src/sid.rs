@@ -201,7 +201,12 @@ impl Tune {
                 .read_byte(timeout, "answer from the SID player")
                 .await?
             {
-                b'R' => return port.write_all(&self.records(song), timeout).await,
+                b'R' => {
+                    // The loop in `sid.s` switches the ROMs for each byte.
+                    let records = self.records(song);
+                    let cycles = records.len() * 55;
+                    return port.write_paced(&records, cycles, timeout).await;
+                }
                 b'N' | b'P' | b'F' | b'B' | b'S' | b' ' => {} // a key, just before it stopped
                 b => {
                     return Err(Error::Protocol(format!(

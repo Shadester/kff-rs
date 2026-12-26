@@ -68,6 +68,10 @@ command <-> pty <-> vt100 crate -> render() -> diff() -> USB -> term.s pokes mem
   eight bytes of pixels. `diff()` picks the faster one by `cycles()`, so change
   that when the loops in `term.s` change. Characters outside `font::coded()`,
   and the cursor, go as pixels.
+- Speed on a real C64: the firmware moves its whole USB buffer for each byte the C64 takes, so
+  a full buffer costs about 60 cycles per byte, and an almost empty one half of that. Send
+  larger data with `Port::write_paced` and the cycles that the loop on the C64 needs. Too few
+  cycles fill the buffer again; VICE does not show this, so measure on hardware.
 - The C64 must not wait to send a key: the 6551 in VICE loses bytes that arrive
   meanwhile, and every record after a lost byte is garbage.
 - One frame is in flight at a time. Output that arrives meanwhile is merged into

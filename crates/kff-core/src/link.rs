@@ -142,7 +142,10 @@ impl<'a, P: Port> Link<'a, P> {
                 out.extend_from_slice(&at.to_le_bytes());
                 out.extend_from_slice(record);
             }
-            self.port.write_all(&out, Some(self.timeout)).await?;
+            // The loop in `midi.s` takes 25 cycles for a byte, and the headers more.
+            self.port
+                .write_paced(&out, out.len() * 26, Some(self.timeout))
+                .await?;
             keys.extend(self.settle().await?);
         }
         Ok(keys)

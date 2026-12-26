@@ -167,6 +167,18 @@ impl Port for C64 {
             C64::Vice(port) => port.write_all(data, timeout).await,
         }
     }
+
+    async fn write_paced(
+        &mut self,
+        data: &[u8],
+        cycles: usize,
+        timeout: Option<Duration>,
+    ) -> Result<()> {
+        match self {
+            C64::Cartridge(port) => port.write_paced(data, cycles, timeout).await,
+            C64::Vice(port) => port.write_all(data, timeout).await,
+        }
+    }
 }
 
 fn timed_out(e: &std::io::Error) -> bool {

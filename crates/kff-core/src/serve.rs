@@ -247,7 +247,8 @@ async fn answer<P: Port>(
                 let mut out = address.to_le_bytes().to_vec();
                 out.extend_from_slice(&(data.len() as u16).to_le_bytes());
                 out.extend_from_slice(&data);
-                port.write_all(&out, TIMEOUT).await
+                // The loop in `serve.s` takes 26 cycles for a byte.
+                port.write_paced(&out, out.len() * 26, TIMEOUT).await
             }
             Err((code, message)) => reply(port, code, message).await,
         },
