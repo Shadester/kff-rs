@@ -143,12 +143,13 @@ impl Tune {
                 [
                     "N: NEXT SONG    P: PREVIOUS SONG",
                     "WHILE KFF RUNS ON THE COMPUTER",
+                    "SPACE: PAUSE",
                 ]
             } else {
-                ["", ""]
+                ["", "", ""]
             };
-            let lines = [title, author, released, &count, keys[0], keys[1]];
-            for (row, text) in [1, 3, 5, 7, 22, 23].into_iter().zip(lines) {
+            let lines = [title, author, released, &count, keys[0], keys[1], keys[2]];
+            for (row, text) in [1, 3, 5, 7, 22, 23, 24].into_iter().zip(lines) {
                 store(SCREEN + 40 * row, &screen_codes(text));
             }
             if let Some((number, of)) = self.place {
@@ -201,7 +202,7 @@ impl Tune {
                 .await?
             {
                 b'R' => return port.write_all(&self.records(song), timeout).await,
-                b'N' | b'P' | b'F' | b'B' => {} // a key, just before it stopped
+                b'N' | b'P' | b'F' | b'B' | b'S' | b' ' => {} // a key, just before it stopped
                 b => {
                     return Err(Error::Protocol(format!(
                         "unexpected answer {b:#04x} from the SID player"
@@ -310,8 +311,8 @@ mod tests {
         let sent = tune.records(2);
         assert_eq!(sent[..7], [40, 0x28, 0x04, 20, 21, 14, 5]);
         // The clock, and the time
-        assert_eq!(sent[6 * 43..][..4], [1, 0, 2, 0xad]);
-        let data = &sent[6 * 43 + 4 + 8..];
+        assert_eq!(sent[7 * 43..][..4], [1, 0, 2, 0xad]);
+        let data = &sent[7 * 43 + 4 + 8..];
         assert_eq!(data[..4], [255, 0x00, 0x10, 7]);
         assert_eq!(data[258..262], [45, 0xff, 0x10, 7]);
         assert_eq!(

@@ -697,19 +697,21 @@ fn play_until_reset(
             at.1, tune.songs
         );
 
-        let started = Instant::now();
+        let mut started = Instant::now();
+        let mut paused: Option<Instant> = None; // with SPACE on the C64
         let mut shown = None;
         let after = sid::after(tunes, at, each);
         let mut ended = false;
         at = loop {
-            if let Some((_, next)) = after.filter(|a| started.elapsed() >= a.0) {
+            if let Some((_, next)) = after.filter(|a| paused.is_none() && started.elapsed() >= a.0)
+            {
                 break next;
             }
             // The music goes on without `kff`, but not in VICE.
             if ended && after.is_none() && !port.is_vice() {
                 return Ok(None);
             }
-            let time = started.elapsed();
+            let time = paused.unwrap_or_else(Instant::now) - started;
             if std::io::stderr().is_terminal() && shown != Some(time.as_secs()) {
                 shown = Some(time.as_secs());
                 eprint!("\r{} ", midi::minutes(time));
@@ -723,6 +725,14 @@ fn play_until_reset(
                     b'F' => Some("f".to_string()),
                     b'B' => Some("b".to_string()),
                     b'M' => return Err(Error::Menu),
+                    b'S' => {
+                        paused.get_or_insert_with(Instant::now);
+                        None
+                    }
+                    b' ' => {
+                        started += paused.take().map_or(Duration::ZERO, |p| p.elapsed());
+                        None
+                    }
                     _ => None,
                 };
             }

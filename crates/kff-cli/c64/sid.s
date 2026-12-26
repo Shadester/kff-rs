@@ -3,7 +3,8 @@
 ; $0400 on.
 ;
 ; C64 to host: "R" when ready for a tune, "N", "P", "F" (F7) or "B" (F5) when
-; that key is pressed, or "M" for C= with DEL.
+; that key is pressed, or "M" for C= with DEL. SPACE pauses here, without the host:
+; "S" when the tune stops, a space when it goes on.
 ; Host to C64: records of length, address, data, also to set the parameters
 ; below; length 0 starts the tune. A byte while it plays asks for the next one.
 ;
@@ -14,8 +15,12 @@
 
 RESIDENT = $0334
 EXTRA   = $02a7
+EXTRA_END = $0314               ; over the vectors of BASIC, which does not run
 CLOCK   = $0200
+CLOCK_END = $0281               ; over the file tables and the keyboard buffer
 PORT    = $01
+JSR_CODE = $20
+BIT_CODE = $2c
 TIME    = $0400+40*9            ; the host puts the colon there
 
         clear_screen
@@ -31,7 +36,7 @@ copy:   lda image,x
 :       lda extra,x
         sta EXTRA,x
         inx
-        cpx #$0300-EXTRA
+        cpx #EXTRA_END-EXTRA
         bne :-
         ldx #clock_end-clock_image
 :       lda clock_image-1,x
@@ -88,7 +93,9 @@ to:     sta $ffff
         bne :--
         beq record
 
-start:  lda #$25                ; the KERNAL's 60 Hz, unless the tune sets it
+start:  lda #JSR_CODE           ; not paused
+        sta playing
+        lda #$25                ; the KERNAL's 60 Hz, unless the tune sets it
         sta $dc04
         lda #$40
         sta $dc05
@@ -123,7 +130,8 @@ timer:  lda $dc0d
 :       beq wait
         lda bank
         sta PORT
-        jsr play
+playing:
+        jsr play                ; `pause` changes this into BIT, which does nothing
         jsr keys
         jsr clock
         jmp wait
@@ -151,7 +159,7 @@ put:    if_sendable :+          ; sends X
 ; Report a key once when it goes down. Called after each call of the tune.
 keys:   lda #$37
         sta PORT
-        ldy #5                  ; try each key in the table, N first
+        ldy #6                  ; try each key in the table, N first
 scan:   lda columns-1,y
         sta $dc00
         lda $dc01
@@ -168,14 +176,27 @@ found:  ldx names,y             ; 0 if none is down
         stx held
         txa
         beq :+
+        jsr pause
         if_sendable send        ; do not wait: the host may be gone
 :       rts
 send:   stx USB_DATA
         rts
 held:   .byte 0
-.assert * <= $0300, error, "too long"
+
+; The voices stand still, which is silent. The tune sets them again with its next notes;
+; the volume and the filter it may set only once, so they stay.
+silence:
+        lda #0
+        ldy #1
+:       sta $d400,y
+        sta $d407,y
+        sta $d40e,y
+        dey
+        bpl :-
+        rts
+.assert * <= EXTRA_END, error, "too long"
 .reloc
-        .res $0300-EXTRA-(*-extra)
+        .res EXTRA_END-EXTRA-(*-extra)
 
 clock_image:
 .org CLOCK
@@ -211,10 +232,10 @@ zero:   lda $02a6               ; 1 for PAL: the clock counts 50 Hz, not 60
         dex
         bpl :-
         rts
-; DEL, F5, F7, P and N: the column, the bit in it, and what to report.
-columns: .byte $fe, $fe, $fe, $df, $ef
-bits:    .byte $01, $40, $08, $02, $80
-names:   .byte 0, 'M' & $7f, 'B' & $7f, 'F' & $7f, 'P' & $7f, 'N' & $7f
+; DEL, SPACE, F5, F7, P and N: the column, the bit in it, and what to report.
+columns: .byte $fe, $7f, $fe, $fe, $df, $ef
+bits:    .byte $01, $10, $40, $08, $02, $80
+names:   .byte 0, 'M' & $7f, ' ', 'B' & $7f, 'F' & $7f, 'P' & $7f, 'N' & $7f
 
 ; DEL is down: it only counts with C=, so without it X becomes 0.
 menu:   lda #$7f
@@ -224,6 +245,22 @@ menu:   lda #$7f
         beq :+
         ldx #0
 :       rts
-.assert * <= $0259, error, "too long"
+
+; If X is SPACE: stop the tune and the time, or go on. X becomes what to report.
+pause:  cpx #' '
+        bne :+
+        lda playing
+        eor #JSR_CODE ^ BIT_CODE
+        sta playing
+        cmp #JSR_CODE
+        beq resume
+        lda $dc0b               ; storing the hours stops the clock
+        sta $dc0b
+        ldx #'S' & $7f
+        jmp silence
+resume: lda $dc08               ; and the tenths start it
+        sta $dc08
+:       rts
+.assert * <= CLOCK_END, error, "too long"
 .reloc
 clock_end:

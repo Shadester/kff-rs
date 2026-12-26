@@ -49,8 +49,9 @@ The played time shows on the C64 and in the terminal. RSID files and tunes that 
 the screen memory show none on the C64.
 
 On the C64, the N and P keys step through the songs, and F7 and F5 go to the next
-and previous file. These keys do not work in tunes that take over the interrupts
-(RSID); type the command on the computer then.
+and previous file, while `kff` runs. SPACE pauses and goes on, also without `kff`. These keys
+do not work in tunes that take over the interrupts (RSID); type the command on the
+computer then.
 
 The C64 runs the tune itself, so it sounds as it should. Tunes in BASIC or for
 Compute's Sidplayer do not work, nor do tunes that load below `$0400`. Run

@@ -17,6 +17,7 @@ const SID_SECONDS = 180;
 let sid = null; // { tunes, names, at, song }
 let sidLengths = null; // the contents of Songlengths.md5
 let sidStarted = null; // when the song that plays began
+let sidPaused = null; // when SPACE on the C64 paused it
 let acid = null;
 // Which of our programs the C64 runs: "show", "sid" or "acid". "unknown" is
 // something that only a reset ends; null may be the launcher.
@@ -79,6 +80,11 @@ function receive(bytes) {
     const command = { N: "n", P: "p", F: "f", B: "b" }[key];
     if (command) changeSong(command);
     if (key === "M") reset();
+    if (key === "S") sidPaused ??= Date.now();
+    if (key === " " && sidPaused !== null) {
+      if (sidStarted !== null) sidStarted += Date.now() - sidPaused;
+      sidPaused = null;
+    }
     return;
   }
   if (!log.length) $("monitor").open = true;
@@ -187,11 +193,12 @@ async function play(program, action, returns = true) {
   running = "unknown"; // also if this fails
   await action(again);
   if (returns) running = program;
+  sidPaused = null;
   if (program === "sid") sidStarted = Date.now();
 }
 
 function showTime() {
-  const seconds = Math.floor((Date.now() - sidStarted) / 1000);
+  const seconds = Math.floor(((sidPaused ?? Date.now()) - sidStarted) / 1000);
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   $("sid-time").textContent = sidStarted === null ? "" : time;
   if (sidStarted === null || working || !sid) return;
