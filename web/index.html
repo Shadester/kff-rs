@@ -5,13 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://codeberg.org">
-  <title>Kung Fu Flash USB</title>
+  <title>kff-rs: Kung Fu Flash over USB</title>
+  <meta name="description" content="Run programs, show pictures and play SID files on a real Commodore 64 over USB, straight from your browser.">
+  <link rel="canonical" href="https://www.shinynewthings.net/kungfuflash-rs/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="theme-color" content="#40318d">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="kff-rs: Kung Fu Flash over USB">
+  <meta property="og:description" content="Run programs, show pictures and play SID files on a real Commodore 64 over USB, straight from your browser.">
+  <meta property="og:url" content="https://www.shinynewthings.net/kungfuflash-rs/">
+  <meta property="og:image" content="https://www.shinynewthings.net/kungfuflash-rs/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Pixel art: below the name KFF-RS, a fighter kicks a big USB plug into a Commodore 64 cartridge">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main>
     <header>
-      <h1>Kung Fu Flash USB</h1>
+      <h1>kff-rs</h1>
+      <p class="hint">Kung Fu Flash over USB</p>
       <p id="status" role="status">Not connected</p>
       <div class="row">
         <button id="connect" disabled>Connect</button>

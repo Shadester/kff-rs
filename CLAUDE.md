@@ -144,6 +144,8 @@ command <-> pty <-> vt100 crate -> render() -> diff() -> USB -> term.s pokes mem
 `docs/keycard.py` draws the printable overlays: one for `term`, one for `acid` and `midi`. After
 a change to their keys, change the labels there and run it.
 
+The icon and the social preview of the web page come from `docs/art.py`.
+
 ## Working on the code
 
 ```sh
