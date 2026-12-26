@@ -46,6 +46,7 @@ command <-> pty <-> vt100 crate -> render() -> diff() -> USB -> term.s pokes mem
   halves of cells, so they go as pixels, which costs the C64 about the same.
 - **40x25** (`--cols 40`): the font of the C64, colours per character. `read_rom()` gets it from
   the ROM of the C64 at the start (address 5), so that it is not in this repository.
+- `--classic` (`Theme::colours` is false) ignores the colours of programs; inverse still works.
 - SHIFT+F3 changes the width and C= with F3 the theme, in `run()`: `new_look` sends the font and
   the border again, and `diff()` does the rest.
 - Colours: default is light grey on black, or light blue on blue with `--blue`

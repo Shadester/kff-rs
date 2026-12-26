@@ -118,6 +118,9 @@ enum Command {
         /// Light blue on blue, like the C64 after power-on
         #[arg(long)]
         blue: bool,
+        /// Like --blue, but without the colours that programs choose
+        #[arg(long, conflicts_with = "blue")]
+        classic: bool,
         /// The viewer is already running on the C64, for example from the SD card
         #[arg(long, conflicts_with = "path")]
         no_load: bool,
@@ -855,12 +858,17 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
         Command::Term {
             columns,
             blue,
+            classic,
             no_load,
             vice,
             command,
         } => {
             let columns = columns.parse().expect("clap allows only numbers");
-            let theme = if *blue { term::CLASSIC } else { term::DARK };
+            let theme = match (blue, classic) {
+                (true, _) => term::LIGHT,
+                (_, true) => term::CLASSIC,
+                _ => term::DARK,
+            };
             eprintln!("SHIFT+F1 on the C64 shows its keys");
             let programs = (term::VIEWER, vice::TERM);
             let mut port = start(cli, vice, programs, *no_load)?;

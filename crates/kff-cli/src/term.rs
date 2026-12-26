@@ -57,6 +57,8 @@ pub struct Theme {
     text: u8,
     background: u8,
     border: u8,
+    /// Without them, the colours that programs choose are ignored.
+    colours: bool,
 }
 
 /// What the viewer shows when it starts.
@@ -64,13 +66,21 @@ pub const DARK: Theme = Theme {
     text: LIGHT_GREY,
     background: BLACK,
     border: BLACK,
+    colours: true,
 };
 
-/// The colours of the C64 after power-on.
-pub const CLASSIC: Theme = Theme {
+/// The colours of the C64 after power-on, and those that programs choose.
+pub const LIGHT: Theme = Theme {
     text: LIGHT_BLUE,
     background: BLUE,
     border: LIGHT_BLUE,
+    colours: true,
+};
+
+/// Only the colours of the C64 after power-on.
+pub const CLASSIC: Theme = Theme {
+    colours: false,
+    ..LIGHT
 };
 
 /// An empty screen.
@@ -136,15 +146,17 @@ fn character(font: &Font, screen: &vt100::Screen, row: u16, col: u16, theme: The
         if cell.underline() {
             out.glyph[7] = font.mask();
         }
-        let default = if cell.bold() { WHITE } else { theme.text };
-        out.fg = colour(cell.fgcolor(), default);
-        if cell.dim() {
-            out.fg = GREY;
-        }
-        out.bg = colour(cell.bgcolor(), theme.background);
-        // Two different colours must not become the same one.
-        if out.fg == out.bg && cell.fgcolor() != cell.bgcolor() {
-            out.fg = if out.bg == BLACK { DARK_GREY } else { BLACK };
+        if theme.colours {
+            let default = if cell.bold() { WHITE } else { theme.text };
+            out.fg = colour(cell.fgcolor(), default);
+            if cell.dim() {
+                out.fg = GREY;
+            }
+            out.bg = colour(cell.bgcolor(), theme.background);
+            // Two different colours must not become the same one.
+            if out.fg == out.bg && cell.fgcolor() != cell.bgcolor() {
+                out.fg = if out.bg == BLACK { DARK_GREY } else { BLACK };
+            }
         }
         if cell.inverse() {
             std::mem::swap(&mut out.fg, &mut out.bg);
@@ -530,6 +542,15 @@ fn next_width(columns: u16) -> u16 {
     }
 }
 
+/// Black, blue, and blue without other colours.
+fn next_theme(theme: Theme) -> Theme {
+    match theme {
+        DARK => LIGHT,
+        LIGHT => CLASSIC,
+        _ => DARK,
+    }
+}
+
 /// Gets the font of the C64, once the viewer is ready.
 fn read_rom(port: &mut impl Port, timeout: Duration) -> Result<Rom> {
     let old = |e| match e {
@@ -748,7 +769,7 @@ pub fn run(
                 }
                 Some(m) if byte == LOOK_KEY => {
                     if m & COMMODORE != 0 {
-                        theme = if theme == DARK { CLASSIC } else { DARK };
+                        theme = next_theme(theme);
                     } else {
                         columns = next_width(columns);
                         font = Font::new(columns, rom);
@@ -946,8 +967,30 @@ mod tests {
 
     #[test]
     fn a_theme_only_changes_default_colours() {
-        let frame = themed(40, "a\x1b[1mb\x1b[0;31mc\x1b[0;34md\x1b[0;42me", CLASSIC);
+        let frame = themed(40, "a\x1b[1mb\x1b[0;31mc\x1b[0;34md\x1b[0;42me", LIGHT);
         assert_eq!(frame[BITMAP..][..6], [0xe6, 0x16, 0x26, 0x06, 0xe5, 0xe6]);
+    }
+
+    #[test]
+    fn the_classic_look_has_two_colours() {
+        let text = "a\x1b[1mb\x1b[31mc\x1b[0;2md\x1b[0;42me\x1b[7mf";
+        for columns in [40, 64, 80] {
+            let frame = themed(columns, text, CLASSIC);
+            for colours in &frame[BITMAP..] {
+                assert!([0xe6, 0x6e].contains(colours));
+            }
+        }
+        assert_eq!(
+            themed(40, text, CLASSIC)[BITMAP..][..6],
+            [0xe6, 0xe6, 0xe6, 0xe6, 0xe6, 0x6e]
+        );
+        let mut theme = DARK;
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            theme = next_theme(theme);
+            seen.push(theme.colours);
+        }
+        assert!(theme == DARK && seen == [true, false, true]);
     }
 
     #[test]
