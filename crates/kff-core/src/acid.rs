@@ -20,6 +20,8 @@ pub struct Voice {
     pitch: f32,
     /// 1 at the start of a note, then falls to 0.
     envelope: f32,
+    /// Seconds since the note ended.
+    quiet: f32,
     accent: bool,
     /// Grows with each accent and leaks away slowly.
     charge: f32,
@@ -35,6 +37,7 @@ impl Voice {
             note: 33.0,
             pitch: 33.0,
             envelope: 0.0,
+            quiet: 0.0,
             accent: false,
             charge: 0.0,
             sent: Changes::default(),
@@ -50,6 +53,7 @@ impl Voice {
         self.gate = true;
         self.starts = true;
         self.envelope = 1.0;
+        self.quiet = 0.0;
         self.accent = accent;
         if accent {
             self.charge += (1.0 - self.charge) * 0.5;
@@ -62,6 +66,9 @@ impl Voice {
 
     pub fn run(&mut self, knobs: &[u8; KNOBS], time: Duration) {
         let time = time.as_secs_f32();
+        if !self.gate {
+            self.quiet += time;
+        }
         let fall = |seconds: f32| (-time / seconds).exp();
         // Nearly there after 60 ms.
         self.pitch = self.note + (self.pitch - self.note) * fall(0.02);
@@ -85,14 +92,17 @@ impl Voice {
         let cutoff = (24.0 * octaves.exp2()).min(2047.0) as u16;
         let tuning = f32::from(knobs[TUNING]) - 12.0;
         let [low, high] = tone(self.pitch + tuning, self.pal).to_le_bytes();
+        let wave = if knobs[WAVE] == 0 { 0x20 } else { 0x40 };
+        // The SID lets a little of a running wave through after the note.
+        let control = match (self.gate, self.quiet > 0.1) {
+            (true, _) => wave | 1,
+            (false, false) => wave,
+            (false, true) => 0,
+        };
         let mut out = [0; REGISTERS];
         out[..7].copy_from_slice(&[
-            low,
-            high,
-            0x00,
-            0x08, // a square
-            if knobs[WAVE] == 0 { 0x20 } else { 0x40 } | u8::from(self.gate),
-            0x0b, // no attack and a slow decay
+            low, high, 0x00, 0x08, // a square
+            control, 0x0b, // no attack and a slow decay
             0x00,
         ]);
         out[21] = (cutoff & 7) as u8;
@@ -309,6 +319,23 @@ mod tests {
         // A new note at once: the gate must go off and on.
         voice.start(36, false, false);
         assert_eq!(gates(voice.changes(&knobs)), 2);
+    }
+
+    #[test]
+    fn the_wave_stops_after_the_note() {
+        let knobs = [64; KNOBS];
+        let mut voice = Voice::new(true);
+        let control = |voice: &mut Voice, ms| {
+            voice.run(&knobs, Duration::from_millis(ms));
+            voice.registers(&knobs)[4]
+        };
+        voice.start(33, false, false);
+        assert_eq!(control(&mut voice, 500) & 1, 1);
+        voice.stop();
+        assert_ne!(control(&mut voice, 50), 0);
+        assert_eq!(control(&mut voice, 60), 0);
+        voice.start(33, false, false);
+        assert_eq!(control(&mut voice, 1) & 1, 1);
     }
 
     #[test]

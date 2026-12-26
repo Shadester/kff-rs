@@ -7,6 +7,11 @@ use kff_core::registers::{tone, Changes, REGISTERS};
 pub const TICKS: u32 = 50;
 pub const DRUMS: usize = 9;
 
+/// How long the SID takes to fade out for each release, in milliseconds.
+const RELEASE_TIMES: [u32; 16] = [
+    6, 24, 48, 72, 114, 168, 204, 240, 300, 750, 1500, 2400, 3000, 9000, 15000, 24000,
+];
+
 #[derive(Clone)]
 struct Part {
     sound: Sound,
@@ -35,6 +40,8 @@ struct Voice {
     /// Semitones, on its way to the note.
     pitch: f32,
     ticks: u32,
+    /// Ticks since the gate closed.
+    quiet: u32,
 }
 
 pub struct Synth {
@@ -201,8 +208,8 @@ impl Synth {
         }
     }
 
-    /// Ends all notes.
-    pub fn silence(&mut self) {
+    /// Lets all notes fade out.
+    fn end_all(&mut self) {
         self.keys.clear();
         for part in &mut self.parts {
             part.pedal = false;
@@ -212,6 +219,26 @@ impl Synth {
                 self.end(v);
             }
         }
+    }
+
+    /// Stops all sound at once, also of notes that fade out.
+    pub fn silence(&mut self) {
+        self.end_all();
+        for voice in &mut self.voices {
+            voice.gate = false;
+            voice.starts = false;
+            voice.ends = false;
+            voice.quiet = u32::MAX;
+        }
+    }
+
+    /// Whether a voice has faded out. The SID lets a little of a running wave through
+    /// even then, so it has to be switched off.
+    fn faded(&self, voice: &Voice) -> bool {
+        let release = self.parts[voice.part].sound.values[RELEASE];
+        // The envelope can start up to 33 ms late.
+        let time = RELEASE_TIMES[usize::from(release)] + 60;
+        !voice.gate && voice.quiet > time * TICKS / 1000
     }
 
     /// A MIDI message for a part. Program changes and knobs are for the caller.
@@ -225,7 +252,8 @@ impl Synth {
             }
             (0xb0, 1) => self.parts[part].wheel = f32::from(b) / 127.0,
             (0xb0, 64) => self.pedal(part, b >= 64),
-            (0xb0, 120 | 123) => self.silence(),
+            (0xb0, 120) => self.silence(),
+            (0xb0, 123) => self.end_all(),
             _ => {}
         }
     }
@@ -234,6 +262,9 @@ impl Synth {
         self.ticks = self.ticks.wrapping_add(1);
         for v in &mut self.voices {
             v.ticks += 1;
+            if !v.gate {
+                v.quiet = v.quiet.saturating_add(1);
+            }
             let glide = self.parts[v.part].sound.values[GLIDE];
             let left = f32::from(v.note) - v.pitch;
             v.pitch += if glide == 0 || left.abs() < 0.03 {
@@ -295,6 +326,9 @@ impl Synth {
             control |= values[SYNC] << 1 | values[RING] << 2;
             if values[VOICES] == FAT && v == 2 {
                 control &= !6;
+            }
+            if self.faded(voice) {
+                control = 0;
             }
             out[7 * v..7 * v + 7].copy_from_slice(&[
                 low,
@@ -463,6 +497,33 @@ mod tests {
         s.note_off(0, 60);
         assert_eq!(gates(s.changes()), [1]);
         assert_eq!(gates(s.changes()), [0]);
+    }
+
+    #[test]
+    fn the_wave_stops_after_the_note() {
+        let mut s = synth("LEAD");
+        s.parts[0].sound.values[RELEASE] = 9; // 750 ms
+        s.note_on(0, 60);
+        s.changes();
+        (0..100).for_each(|_| s.tick());
+        assert_eq!(s.registers()[4], 0x21);
+        s.note_off(0, 60);
+        (0..37).for_each(|_| s.tick());
+        assert_eq!(s.registers()[4], 0x20); // still fading
+        (0..10).for_each(|_| s.tick());
+        assert_eq!(s.registers()[4], 0);
+        s.note_on(0, 60);
+        assert!(s.changes().contains(&(4, 0x21)));
+
+        // Silence does not wait, not even for a note that already fades or just started.
+        s.note_off(0, 60);
+        s.changes();
+        s.note_on(0, 64);
+        s.silence();
+        s.changes();
+        assert_eq!([4, 11, 18].map(|r| s.registers()[r]), [0; 3]);
+        s.note_on(0, 60);
+        assert_eq!(sounding(&s), [60]);
     }
 
     #[test]
