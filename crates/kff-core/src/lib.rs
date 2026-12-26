@@ -38,6 +38,8 @@ pub enum Error {
     Protocol(String),
     /// A local file is not usable.
     Format(String),
+    /// C= and DEL on the C64: the user wants the launcher back.
+    Menu,
 }
 
 impl fmt::Display for Error {
@@ -46,6 +48,7 @@ impl fmt::Display for Error {
             Error::Io(m) => write!(f, "I/O error: {m}"),
             Error::Timeout(m) => write!(f, "timeout: {m}"),
             Error::Protocol(m) | Error::Format(m) => f.write_str(m),
+            Error::Menu => f.write_str("back to the launcher"),
         }
     }
 }

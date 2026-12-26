@@ -79,6 +79,9 @@ command <-> pty <-> vt100 crate -> render() -> diff() -> USB -> term.s pokes mem
 - Looking back: `look_back()` moves through the scrollback of `vt100` with F6 and
   F8 (SHIFT or C= with F5/F7). Not SHIFT+C= with a cursor key: the C64 does not
   report that. Programs on the alternate screen have no scrollback.
+- Back to the launcher: C= with DEL. `term.rs`, `Link::key` and `sid` return
+  `Error::Menu`, and `menu()` in `main.rs` resets the cartridge. `idle` in `midi.s`
+  must end for these keys too.
 - Testing without hardware: `kff term --vice` (`vice.rs`). VICE connects its
   emulated 6551 to our TCP port and runs `term-vice.prg`, built from `term.s`
   with `--asm-define ACIA`. The emulated chip loses a byte that is not read before

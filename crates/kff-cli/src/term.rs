@@ -441,6 +441,9 @@ fn key(modifiers: u8, petscii: u8, application_cursor: bool) -> Option<Vec<u8>> 
     Some(text.to_vec())
 }
 
+/// DEL with C=; SHIFT gives the same code.
+const MENU_KEY: u8 = 0x94;
+
 /// SHIFT or C= and F1.
 const HELP_KEY: u8 = 0x89;
 
@@ -621,6 +624,10 @@ pub fn run(
         let n = block_on(port.read(&mut buf, Some(Duration::from_millis(10))))?;
         for &byte in &buf[..n] {
             match modifiers.take() {
+                Some(m) if m & COMMODORE != 0 && byte == MENU_KEY => {
+                    let _ = child.kill();
+                    return Err(Error::Menu);
+                }
                 Some(_) if helping || byte == HELP_KEY => {
                     helping = !helping;
                 }

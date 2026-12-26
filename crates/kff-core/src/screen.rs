@@ -20,6 +20,7 @@ pub mod key {
     pub const LEFT_SHIFT: u8 = 15;
     pub const RIGHT_SHIFT: u8 = 52;
     pub const SPACE: u8 = 60;
+    pub const COMMODORE: u8 = 61;
     pub const STOP: u8 = 63;
 }
 pub use key::SPACE;

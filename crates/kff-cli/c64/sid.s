@@ -3,7 +3,7 @@
 ; $0400 on.
 ;
 ; C64 to host: "R" when ready for a tune, "N", "P", "F" (F7) or "B" (F5) when
-; that key is pressed.
+; that key is pressed, or "M" for C= with DEL.
 ; Host to C64: records of length, address, data, also to set the parameters
 ; below; length 0 starts the tune. A byte while it plays asks for the next one.
 ;
@@ -151,7 +151,7 @@ put:    if_sendable :+          ; sends X
 ; Report a key once when it goes down. Called after each call of the tune.
 keys:   lda #$37
         sta PORT
-        ldy #4                  ; try each key in the table, N first
+        ldy #5                  ; try each key in the table, N first
 scan:   lda columns-1,y
         sta $dc00
         lda $dc01
@@ -160,7 +160,10 @@ scan:   lda columns-1,y
         dey
         bne scan
 found:  ldx names,y             ; 0 if none is down
-        cpx held
+        cpy #1
+        bne :+
+        jsr menu
+:       cpx held
         beq :+
         stx held
         txa
@@ -208,10 +211,19 @@ zero:   lda $02a6               ; 1 for PAL: the clock counts 50 Hz, not 60
         dex
         bpl :-
         rts
-; F5, F7, P and N: the column, the bit in it, and what to report.
-columns: .byte $fe, $fe, $df, $ef
-bits:    .byte $40, $08, $02, $80
-names:   .byte 0, 'B' & $7f, 'F' & $7f, 'P' & $7f, 'N' & $7f
+; DEL, F5, F7, P and N: the column, the bit in it, and what to report.
+columns: .byte $fe, $fe, $fe, $df, $ef
+bits:    .byte $01, $40, $08, $02, $80
+names:   .byte 0, 'M' & $7f, 'B' & $7f, 'F' & $7f, 'P' & $7f, 'N' & $7f
+
+; DEL is down: it only counts with C=, so without it X becomes 0.
+menu:   lda #$7f
+        sta $dc00
+        lda $dc01
+        and #$20
+        beq :+
+        ldx #0
+:       rts
 .assert * <= $0259, error, "too long"
 .reloc
 clock_end:

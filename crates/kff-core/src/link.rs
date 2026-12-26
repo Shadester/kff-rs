@@ -1,7 +1,7 @@
 //! The host side of `c64/midi.s`, which stores memory and SID registers and
 //! reports keys. `kff midi`, `show` and `acid` use it.
 
-use crate::screen::SCREEN;
+use crate::screen::{key, SCREEN};
 use crate::{Error, Port, Result};
 use web_time::{Duration, Instant};
 
@@ -24,6 +24,8 @@ pub struct Link<'a, P> {
     port: &'a mut P,
     timeout: Duration,
     waiting: bool,
+    /// C= is down.
+    commodore: bool,
     last: Instant,
     screen: [Option<u8>; SCREEN],
     pub pal: bool,
@@ -52,6 +54,7 @@ impl<'a, P: Port> Link<'a, P> {
                         port,
                         timeout,
                         waiting: false,
+                        commodore: false,
                         last: Instant::now(),
                         screen: [None; SCREEN],
                         pal: byte[0] == 0x51,
@@ -70,16 +73,31 @@ impl<'a, P: Port> Link<'a, P> {
         ))
     }
 
+    /// The key in a byte from the C64, and whether it went down. C= and DEL end
+    /// everything with `Error::Menu`.
+    fn key(&mut self, byte: u8) -> Result<Option<(u8, bool)>> {
+        if byte & 0x40 != 0 {
+            return Ok(None);
+        }
+        let (code, down) = (byte & 0x3f, byte & 0x80 != 0);
+        match code {
+            key::COMMODORE => self.commodore = down,
+            key::DELETE if down && self.commodore => return Err(Error::Menu),
+            _ => {}
+        }
+        Ok(Some((code, down)))
+    }
+
     /// The keys that went down within `time`, or sooner if there are some.
     pub async fn keys(&mut self, time: Duration) -> Result<Vec<u8>> {
         let mut bytes = [0; 64];
         let n = self.port.read(&mut bytes, Some(time)).await?;
         let mut keys = Vec::new();
         for &byte in &bytes[..n] {
-            match byte {
-                STORED => self.waiting = false,
-                0x80..=0xbf => keys.push(byte & 0x3f),
-                _ => {}
+            if byte == STORED {
+                self.waiting = false;
+            } else if let Some((code, true)) = self.key(byte)? {
+                keys.push(code);
             }
         }
         Ok(keys)
@@ -144,14 +162,12 @@ impl<'a, P: Port> Link<'a, P> {
             .read(&mut bytes, Some(Duration::from_millis(2)))
             .await?;
         for &byte in &bytes[..n] {
-            match byte {
-                STORED => {
-                    self.waiting = false;
-                    let pace = self.last.elapsed().as_secs_f32() / self.sent.max(1) as f32;
-                    self.pace += (pace - self.pace) / 4.0;
-                }
-                _ if byte & 0x40 == 0 => keys.push((byte & 0x3f, byte & 0x80 != 0)),
-                _ => {}
+            if byte == STORED {
+                self.waiting = false;
+                let pace = self.last.elapsed().as_secs_f32() / self.sent.max(1) as f32;
+                self.pace += (pace - self.pace) / 4.0;
+            } else {
+                keys.extend(self.key(byte)?);
             }
         }
         if self.waiting {
@@ -223,5 +239,45 @@ impl<'a, P: Port> Link<'a, P> {
                 return Ok(());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::block_on;
+
+    struct Keys(Vec<u8>);
+
+    impl Port for Keys {
+        async fn read(&mut self, buf: &mut [u8], _: Option<Duration>) -> Result<usize> {
+            let n = buf.len().min(self.0.len());
+            for (slot, byte) in buf.iter_mut().zip(self.0.drain(..n)) {
+                *slot = byte;
+            }
+            Ok(n)
+        }
+
+        async fn write_all(&mut self, _: &[u8], _: Option<Duration>) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn commodore_and_delete_go_to_the_menu() {
+        const DOWN: u8 = 0x80;
+        let commodore = key::COMMODORE;
+        let press = |keys: &[u8]| {
+            let mut port = Keys(vec![0x51]);
+            let mut link = block_on(Link::connect(&mut port, Duration::from_secs(1))).unwrap();
+            link.port.0.extend(keys);
+            block_on(link.keys(Duration::ZERO))
+        };
+        assert!(matches!(
+            press(&[DOWN | commodore, DOWN | key::DELETE]),
+            Err(Error::Menu)
+        ));
+        let released = [DOWN | commodore, commodore, DOWN | key::DELETE];
+        assert_eq!(press(&released).unwrap(), [commodore, key::DELETE]);
     }
 }

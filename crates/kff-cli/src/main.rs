@@ -722,6 +722,7 @@ fn play_until_reset(
                     b'P' => Some("p".to_string()),
                     b'F' => Some("f".to_string()),
                     b'B' => Some("b".to_string()),
+                    b'M' => return Err(Error::Menu),
                     _ => None,
                 };
             }
@@ -1286,9 +1287,30 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
     Ok(cli.json.then_some(result))
 }
 
+/// After C= and DEL on the C64. The port is closed by now, and so is VICE.
+fn menu(cli: &Cli) -> Result<Option<Value>> {
+    let vice = match &cli.command {
+        Command::Term { vice, .. }
+        | Command::Sid { vice, .. }
+        | Command::Midi { vice, .. }
+        | Command::Acid { vice, .. }
+        | Command::Show { vice, .. } => vice.path.is_some(),
+        _ => false,
+    };
+    if !vice {
+        drop(open_reset(cli)?);
+        eprintln!("back to the launcher");
+    }
+    Ok(cli.json.then(|| json!({"menu": true})))
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    match run(&cli) {
+    let result = match run(&cli) {
+        Err(Error::Menu) => menu(&cli),
+        result => result,
+    };
+    match result {
         Ok(result) => {
             if let Some(result) = result {
                 println!("{}", json!({"ok": true, "result": result}));

@@ -13,6 +13,7 @@ C= with : ; -         {  }  _
 SHIFT with -          |
 SHIFT with up arrow   ~
 SHIFT with @          `
+C= with DEL           cartridge menu
 
 SHIFT or C= with
 F1                    this help

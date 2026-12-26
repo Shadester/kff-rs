@@ -13,6 +13,10 @@ kff dir disk.d64                # list an image, no cartridge needed
 kff reset                       # back to the launcher
 ```
 
+On the C64, C= with DEL also goes back to the launcher, in `term`, `acid`, `midi`,
+`sid` and `show`. It works while `kff` runs, except in SID tunes that take over the
+interrupts (RSID).
+
 USB is active while the launcher shows, after a program was started with *Load*,
 and in BASIC started with F7 (on Kung Fu Flash 2 only with the REU off). It is
 off while a CRT or a mounted disk image runs.

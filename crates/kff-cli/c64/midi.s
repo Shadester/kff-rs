@@ -151,7 +151,7 @@ next:   dex
         bpl column
 done:   rts
 
-; Sets the carry if a byte has arrived, or if N, P or SPACE went down.
+; Sets the carry if a byte has arrived, or if N, P, SPACE or C= with DEL went down.
 idle:   if_received leave
         ldy #1
         lda #$ef
@@ -168,7 +168,15 @@ idle:   if_received leave
         lda $dc01
         and #$10
         beq :+
-        dey
+        lda $dc01
+        and #$20
+        bne none
+        lda #$fe
+        sta $dc00
+        lda $dc01
+        and #1
+        beq :+
+none:   dey
 :       ldx held
         sty held
         clc

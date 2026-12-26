@@ -75,8 +75,10 @@ function append(text) {
 function receive(bytes) {
   if (running === "sid") {
     // Keys on the C64, not text.
-    const command = { N: "n", P: "p", F: "f", B: "b" }[String.fromCharCode(bytes.at(-1))];
+    const key = String.fromCharCode(bytes.at(-1));
+    const command = { N: "n", P: "p", F: "f", B: "b" }[key];
     if (command) changeSong(command);
+    if (key === "M") reset();
     return;
   }
   if (!log.length) $("monitor").open = true;
@@ -104,6 +106,11 @@ function onEvent(kind, text, done, total) {
   }
 }
 
+const reset = () => transfer("Reset", async () => {
+  await serial.reset();
+  running = null;
+});
+
 async function transfer(label, action) {
   if (working) return;
   working = true;
@@ -111,11 +118,13 @@ async function transfer(label, action) {
   update();
   status(`${label}...`);
   serial.begin();
+  let menu = false;
   try {
     await action();
     status(`${label}: done`);
   } catch (error) {
-    status(`${label}: ${error.message}`, true);
+    menu = error.message === "back to the launcher"; // C= with DEL on the C64
+    status(`${label}: ${error.message}`, !menu);
     // A cancelled write leaves the stream unusable.
     if (error.message.includes("cancelled")) {
       await serial.close();
@@ -127,6 +136,7 @@ async function transfer(label, action) {
     $("progress").hidden = true;
     update();
   }
+  if (menu) await reset();
 }
 
 function download(name, bytes) {
@@ -519,10 +529,7 @@ async function connect() {
 
 function wire() {
   $("connect").addEventListener("click", connect);
-  $("reset").addEventListener("click", () => transfer("Reset", async () => {
-    await serial.reset();
-    running = null;
-  }));
+  $("reset").addEventListener("click", reset);
   $("cancel").addEventListener("click", () => serial.cancel());
 
   $("file").addEventListener("change", (e) => e.target.files.length && choose(e.target.files));

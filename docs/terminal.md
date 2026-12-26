@@ -45,7 +45,7 @@ It is easiest to read on a sharp picture; over composite video, try
 `--cols 40`.
 
 Anyone at the C64 keyboard can use your account while a session runs. When the
-command exits, run `kff reset` to get the launcher back.
+command exits, run `kff reset` to get the launcher back. C= with DEL does both at once.
 
 ## Start it from the SD card
 
@@ -81,6 +81,7 @@ tape the parts together. [`keycard.py`](keycard.py) draws it.
 | SHIFT or C= with F1 | nothing: shows these keys on the C64 |
 | SHIFT + RETURN | Alt+Enter (new line in Claude Code) |
 | DEL, INST, cursor keys, HOME, CLR | Backspace, Delete, arrows, Home, End |
+| C= with DEL | nothing: ends the command and shows the cartridge launcher |
 | £, ↑ | `\`, `^` |
 | C= with `:` `;` `-` | `{` `}` `_` |
 | SHIFT with `-` `↑` `@` | `\|` `~` `` ` `` |
