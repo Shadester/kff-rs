@@ -18,6 +18,20 @@ USB_DATA = $de0a
 .endif
 .endmacro
 
+; Clear the screen, with the text colour everywhere: KERNAL revision 2 fills the colours
+; with the background, so text that is stored there would be invisible. Changes A, X, Y.
+.macro clear_screen
+        jsr $e544
+        lda $0286
+        ldx #0
+:       sta $d800,x
+        sta $d900,x
+        sta $da00,x
+        sta $db00,x
+        inx
+        bne :-
+.endmacro
+
 ; Branch if a byte has arrived. Changes A.
 .macro if_received target
 .ifdef ACIA

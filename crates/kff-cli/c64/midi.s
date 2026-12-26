@@ -31,7 +31,7 @@ start:  sei
         sta NMINV
         lda #>ignore
         sta NMINV+1
-        jsr $e544               ; clear the screen
+        clear_screen
         usb_init
         ldx #$18
         lda #0

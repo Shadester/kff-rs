@@ -18,7 +18,7 @@ CLOCK   = $0200
 PORT    = $01
 TIME    = $0400+40*9            ; the host puts the colon there
 
-        jsr $e544               ; clear the screen
+        clear_screen
         sei
         usb_init
         ldx #0
