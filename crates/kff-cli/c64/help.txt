@@ -14,6 +14,8 @@ SHIFT with -          |
 SHIFT with up arrow   ~
 SHIFT with @          `
 C= with DEL           cartridge menu
+SHIFT with F3         40, 64, 80 columns
+C= with F3            black, blue
 
 SHIFT or C= with
 F1                    this help

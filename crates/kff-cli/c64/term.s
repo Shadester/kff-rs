@@ -9,6 +9,8 @@
 ; Address 1 is the border: the data is one byte, its colour.
 ; Address 2 shows the help, 3 does so with 40 columns, and 4 hides it. The data is
 ; one byte, its colours. It uses the second screen, so no scroll may come between.
+; Address 5 asks for the font of the C64: the answer is 0, then the first 128
+; characters of the lower case set. The data is one byte, not used.
 ; With bit 7 of the address set, length counts 8x8 cells and the data is two
 ; character codes for each: the left half, then the right half plus $80. The
 ; host stores the font for this at FONT, like any other data.
@@ -225,11 +227,40 @@ page:
         bcc next
 
 overlay:
+        cmp #5
+        beq letters
         cmp #4
         bne help
         jsr get
         lda screen
         jsr show
+        jmp main
+
+; Send the font, from the ROM under the I/O.
+letters:
+        jsr get
+        jsr done                ; also ends a key
+        lda #0
+        sta source
+        tay
+        lda #$d8
+        sta source+1
+        ldx #4
+rom:    sei
+        lda #$33
+        sta $01
+        lda (source),y
+        pha
+        lda #$37
+        sta $01
+        cli
+        pla
+        jsr put
+        iny
+        bne rom
+        inc source+1
+        dex
+        bne rom
         jmp main
 
 ; Draw the help on the screen not in use, and show it.

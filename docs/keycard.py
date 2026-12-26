@@ -74,7 +74,7 @@ def frame(name, f_title, f_keys):
         box(x, y, 21.5, u - 1)
         text(x + 1, y + 3, key, 2.3, anchor="start")
         text(x + 10.75, y + 9.5, a, 3.6, True)
-        if b: text(x + 10.75, y + 14.5, b, 3)
+        if b: lines(x + 10.75, y + (13.2 if "\n" in b else 14.5), b.split("\n"), 3, 3.5)
     text(fx + 25.7, row(4) + 14, "kff", 9, True)
 
     # Cut lines. The hole is stepped like the keyboard.
@@ -87,7 +87,7 @@ def frame(name, f_title, f_keys):
     art.append(f'<rect x="0.2" y="0.2" width="{W - 0.4}" height="{H - 0.4}" fill="none" {dash}/>')
 
 def term():
-    frame("TERM", "TABS & SCREEN", [("F1", "Tab", "⇧ help"), ("F3", "Shift+Tab", ""), ("F5", "Page Up", "⇧ older"), ("F7", "Page Down", "⇧ newer")])
+    frame("TERM", "TABS & SCREEN", [("F1", "Tab", "⇧ help"), ("F3", "Shift+Tab", "⇧ width\nC= colour"), ("F5", "Page Up", "⇧ older"), ("F7", "Page Down", "⇧ newer")])
     column(0, ["Esc"], "←")
     group(1, 7, "CTRL + LETTER")
     column(1, [], "hold CTRL", 7)

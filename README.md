@@ -49,7 +49,7 @@ Code do that for you.
 
 `kff term` gives you 80 columns, 16 colours and the C64 keyboard for any program on
 your computer: a shell, an editor, `ssh` or
-[Claude Code](https://claude.com/claude-code). `--cols 40` has bigger letters.
+[Claude Code](https://claude.com/claude-code). `--cols 64` and `--cols 40` have bigger letters.
 [More about the terminal](docs/terminal.md)
 
 Print a cardboard overlay that shows the keys, in

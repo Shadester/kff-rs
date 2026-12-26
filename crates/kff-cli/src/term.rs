@@ -6,11 +6,12 @@
 //! Address 0 is a scroll: the data is the old row to show in each row. The C64
 //! answers it before the rest of the frame is sent, as copying takes a while.
 //! Address 1 is the border: the data is its colour.
-//! Addresses 2 to 4 show and hide the help, see `help()`.
+//! Addresses 2 to 4 show and hide the help, see `help()`. Address 5 asks for the font
+//! of the C64: it answers 0 and then 1024 bytes.
 //! C64 to host: 0 when a scroll or a frame is done, or
 //! `$80 | modifiers, PETSCII`.
 
-use crate::font::{self, Glyph};
+use crate::font::{self, Glyph, Rom};
 use kff_core::block_on;
 use kff_core::picture::PALETTE;
 use kff_core::{Error, Port, Result};
@@ -108,7 +109,7 @@ fn colour(c: vt100::Color, default: u8) -> u8 {
     }
 }
 
-/// One character as it should look, four pixels wide.
+/// One character as it should look, as wide as its font.
 #[derive(Clone, Copy)]
 struct Character {
     glyph: Glyph,
@@ -122,7 +123,7 @@ impl Character {
     }
 }
 
-fn character(screen: &vt100::Screen, row: u16, col: u16, theme: Theme) -> Character {
+fn character(font: &Font, screen: &vt100::Screen, row: u16, col: u16, theme: Theme) -> Character {
     let mut out = Character {
         glyph: [0; 8],
         fg: theme.text,
@@ -130,10 +131,10 @@ fn character(screen: &vt100::Screen, row: u16, col: u16, theme: Theme) -> Charac
     };
     if let Some(cell) = screen.cell(row, col) {
         if let Some(c) = cell.contents().chars().next() {
-            out.glyph = font::glyph(c);
+            out.glyph = font.glyph(c);
         }
         if cell.underline() {
-            out.glyph[7] = 0xf;
+            out.glyph[7] = font.mask();
         }
         let default = if cell.bold() { WHITE } else { theme.text };
         out.fg = colour(cell.fgcolor(), default);
@@ -153,91 +154,139 @@ fn character(screen: &vt100::Screen, row: u16, col: u16, theme: Theme) -> Charac
     let (cursor_row, cursor_col) = screen.cursor_position();
     let cursor_row = usize::from(cursor_row) + screen.scrollback();
     if !screen.hide_cursor() && (cursor_row, cursor_col) == (usize::from(row), col) {
-        out.glyph.iter_mut().for_each(|bits| *bits ^= 0xf);
+        out.glyph.iter_mut().for_each(|bits| *bits ^= font.mask());
     }
     out
 }
 
-/// Two characters in one 8x8 cell, which only has two colours. A visible
-/// character decides them.
-fn pair(left: Character, right: Character) -> (Glyph, u8) {
-    let right_wins = left.blank() && !right.blank();
-    let (main, other) = if right_wins {
-        (right, left)
-    } else {
-        (left, right)
-    };
-    let bg = main.bg;
-    // With nothing to draw, the two colours are the two backgrounds. If those are
+/// The part of a character that is in an 8x8 cell.
+struct Part {
+    character: Character,
+    /// The pixels of the cell that belong to it.
+    mask: u8,
+}
+
+/// Draws a cell, which only has two colours. The visible character with the most
+/// pixels in it decides them.
+fn cell(parts: &[Part]) -> (Glyph, u8) {
+    let main = parts
+        .iter()
+        .rev() // the first of equals
+        .max_by_key(|part| (!part.character.blank(), part.mask.count_ones()))
+        .expect("a cell has characters");
+    let bg = main.character.bg;
+    // With nothing to draw, the two colours are two of the backgrounds. If those are
     // the same, keep the text colour, so that typing there changes no colours.
-    let fg = if main.blank() && other.blank() && other.bg != bg {
-        other.bg
-    } else {
-        main.fg
-    };
-    let reversed = other.bg == fg && other.bg != bg;
-    let pixels: Glyph = other
-        .glyph
-        .map(|bits| if reversed { bits ^ 0xf } else { bits });
-    let (l, r) = if right_wins {
-        (pixels, main.glyph)
-    } else {
-        (main.glyph, pixels)
-    };
-    (std::array::from_fn(|i| l[i] << 4 | r[i]), fg << 4 | bg)
+    let fg = Some(main)
+        .filter(|main| main.character.blank())
+        .and_then(|_| {
+            parts
+                .iter()
+                .map(|part| part.character.bg)
+                .find(|&b| b != bg)
+        })
+        .unwrap_or(main.character.fg);
+    let mut pixels = [0; 8];
+    for Part { character, mask } in parts {
+        let reversed = character.bg == fg && fg != bg;
+        for (out, bits) in pixels.iter_mut().zip(character.glyph) {
+            *out |= if reversed { bits ^ mask } else { bits };
+        }
+    }
+    (pixels, fg << 4 | bg)
 }
 
-/// Doubles each pixel for the 40 column mode.
-fn stretch(bits: u8) -> u8 {
-    (0..4).fold(0, |out, i| out | ((bits >> i & 1) * 3) << (2 * i))
-}
-
-/// Draws a screen of 25 rows and 40 or 80 columns.
-fn render(screen: &vt100::Screen, theme: Theme) -> Frame {
-    let narrow = screen.size().1 > 40;
+/// Draws a screen of 25 rows.
+fn render(font: &Font, screen: &vt100::Screen, theme: Theme) -> Frame {
     let mut frame = blank_frame(theme);
+    let width = font.width();
     for row in 0..ROWS {
+        let characters: Vec<_> = (0..font.columns)
+            .map(|col| character(font, screen, row, col, theme))
+            .collect();
         for x in 0..40 {
-            let (pixels, colours) = if narrow {
-                pair(
-                    character(screen, row, 2 * x, theme),
-                    character(screen, row, 2 * x + 1, theme),
-                )
-            } else {
-                let c = character(screen, row, x, theme);
-                (c.glyph.map(stretch), c.fg << 4 | c.bg)
-            };
-            let cell = usize::from(row) * 40 + usize::from(x);
-            frame[cell * 8..cell * 8 + 8].copy_from_slice(&pixels);
-            frame[BITMAP + cell] = colours;
+            let left = x * 8;
+            let parts: Vec<_> = (left / width..=(left + 7) / width)
+                .map(|col| {
+                    // From the right edge of the cell to that of the character
+                    let up = (left + 8) as i32 - ((col + 1) * width) as i32;
+                    let shift = |bits: u8| {
+                        let bits = u32::from(bits);
+                        (if up < 0 { bits >> -up } else { bits << up }) as u8
+                    };
+                    let character = characters[col];
+                    Part {
+                        character: Character {
+                            glyph: character.glyph.map(shift),
+                            ..character
+                        },
+                        mask: shift(font.mask()),
+                    }
+                })
+                .collect();
+            let (pixels, colours) = cell(&parts);
+            let at = usize::from(row) * 40 + x;
+            frame[at * 8..at * 8 + 8].copy_from_slice(&pixels);
+            frame[BITMAP + at] = colours;
         }
     }
     frame
 }
 
-/// The font as the C64 has it: the left halves of cells, then the right halves.
-struct Font([Glyph; 256]);
+struct Font {
+    /// 40, 64 or 80
+    columns: u16,
+    rom: Rom,
+    /// The font as the C64 has it: the left halves of cells, then the right halves.
+    /// Characters of 64 columns do not fit in halves and go as pixels, so there it is the
+    /// one of 80, for the help.
+    halves: [Glyph; 256],
+}
 
 impl Font {
-    fn new(columns: u16) -> Self {
+    fn new(columns: u16, rom: Rom) -> Self {
         let mut halves = [[0; 8]; 256];
         for (code, c) in font::coded().enumerate() {
-            let glyph = font::glyph(c);
-            let (left, right) = if columns > 40 {
-                (glyph.map(|bits| bits << 4), glyph)
-            } else {
-                let wide = glyph.map(stretch);
+            let (left, right) = if columns == 40 {
+                let wide = font::wide(c, &rom);
                 (wide.map(|bits| bits & 0xf0), wide.map(|bits| bits & 0x0f))
+            } else {
+                let glyph = font::glyph(c);
+                (glyph.map(|bits| bits << 4), glyph)
             };
             halves[code] = left;
             halves[code + 128] = right;
         }
-        Self(halves)
+        Self {
+            columns,
+            rom,
+            halves,
+        }
+    }
+
+    /// The pixels from one character to the next.
+    fn width(&self) -> usize {
+        320 / usize::from(self.columns)
+    }
+
+    /// All pixels in a row of a character.
+    fn mask(&self) -> u8 {
+        0xff >> (8 - self.width())
+    }
+
+    fn glyph(&self, c: char) -> Glyph {
+        match self.columns {
+            40 => font::wide(c, &self.rom),
+            64 => font::medium(c),
+            _ => font::glyph(c),
+        }
     }
 
     /// The records that store the font, a page for each row of pixels.
     fn records(&self) -> Vec<u8> {
-        let bytes: Vec<u8> = (0..8).flat_map(|y| self.0.map(|half| half[y])).collect();
+        let bytes: Vec<u8> = (0..8)
+            .flat_map(|y| self.halves.map(|half| half[y]))
+            .collect();
         let mut out = Vec::new();
         literals(&vec![!0; bytes.len()], &bytes, FONT_ADDRESS, &mut out);
         out
@@ -247,7 +296,7 @@ impl Font {
     fn codes(&self, cell: &[u8]) -> Option<[u8; 2]> {
         let find = |from: usize, mask: u8| {
             let same = |half: &Glyph| half.iter().zip(cell).all(|(a, b)| *a == b & mask);
-            let at = self.0[from..from + 128].iter().position(same)?;
+            let at = self.halves[from..from + 128].iter().position(same)?;
             Some((from + at) as u8)
         };
         Some([find(0, 0xf0)?, find(128, 0x0f)?])
@@ -444,6 +493,42 @@ fn key(modifiers: u8, petscii: u8, application_cursor: bool) -> Option<Vec<u8>> 
 /// DEL with C=; SHIFT gives the same code.
 const MENU_KEY: u8 = 0x94;
 
+/// F3 with SHIFT for the next width, or with C= for the other colours.
+const LOOK_KEY: u8 = 0x8a;
+
+/// The width after this one.
+fn next_width(columns: u16) -> u16 {
+    match columns {
+        40 => 64,
+        64 => 80,
+        _ => 40,
+    }
+}
+
+/// Gets the font of the C64, once the viewer is ready.
+fn read_rom(port: &mut impl Port, timeout: Duration) -> Result<Rom> {
+    let old = |e| match e {
+        Error::Timeout(_) => Error::Timeout(
+            "no font from the C64. If its viewer is from the SD card, copy the new term.prg".into(),
+        ),
+        e => e,
+    };
+    // The viewer reports 0 once it is ready, just like after a frame. Keys that were pressed
+    // early come in between.
+    let ready = |port: &mut _| -> Result<()> {
+        while block_on(Port::read_byte(port, Some(timeout), "answer"))? != 0 {
+            block_on(Port::read_byte(port, Some(timeout), "key"))?;
+        }
+        Ok(())
+    };
+    ready(port)?;
+    block_on(port.write_all(&[1, 5, 0, 0], Some(timeout)))?;
+    ready(port).map_err(old)?;
+    let mut rom = [0; 1024];
+    block_on(port.read_exact(&mut rom, Some(timeout), "font")).map_err(old)?;
+    Ok(rom)
+}
+
 /// SHIFT or C= and F1.
 const HELP_KEY: u8 = 0x89;
 
@@ -527,8 +612,8 @@ fn pty_error(e: impl std::fmt::Display) -> Error {
 pub fn run(
     port: &mut impl Port,
     command: &[String],
-    columns: u16,
-    theme: Theme,
+    mut columns: u16,
+    mut theme: Theme,
     resume: bool,
     timeout: Duration,
 ) -> Result<()> {
@@ -540,13 +625,17 @@ pub fn run(
         block_on(port.write_all(&[0], Some(timeout)))?;
     }
 
-    let size = PtySize {
+    let rom = read_rom(port, timeout)?;
+
+    let size = |columns| PtySize {
         rows: ROWS,
         cols: columns,
         pixel_width: 0,
         pixel_height: 0,
     };
-    let pty = native_pty_system().openpty(size).map_err(pty_error)?;
+    let pty = native_pty_system()
+        .openpty(size(columns))
+        .map_err(pty_error)?;
 
     // SHELL on Windows comes from Unix-like tools and is not a Windows path.
     let (variable, fallback) = if cfg!(windows) {
@@ -579,13 +668,14 @@ pub fn run(
 
     let mut parser =
         vt100::Parser::new_with_callbacks(ROWS, columns, SCROLLBACK, Replies::default());
-    let font = Font::new(columns);
+    let mut font = Font::new(columns, rom);
     let mut shown = blank_frame(theme);
-    // The viewer reports 0 once it is ready, just like after a frame.
-    let mut waiting = Some(Instant::now());
+    let mut waiting: Option<Instant> = None;
     // The rest of a frame that began with a scroll.
     let mut rest: Option<Vec<u8>> = None;
-    let mut font_sent = false;
+    let mut started = false;
+    // The font and the border have to go to the C64.
+    let mut new_look = true;
     let mut modifiers = None;
     let mut helping = false;
     let mut help_shown = false;
@@ -631,6 +721,18 @@ pub fn run(
                 Some(_) if helping || byte == HELP_KEY => {
                     helping = !helping;
                 }
+                Some(m) if byte == LOOK_KEY => {
+                    if m & COMMODORE != 0 {
+                        theme = if theme == DARK { CLASSIC } else { DARK };
+                    } else {
+                        columns = next_width(columns);
+                        font = Font::new(columns, rom);
+                        parser.screen_mut().set_size(ROWS, columns);
+                        pty.master.resize(size(columns)).map_err(pty_error)?;
+                    }
+                    new_look = true;
+                    changed = true;
+                }
                 Some(m) => {
                     let before = parser.screen().scrollback();
                     let used = look_back(parser.screen_mut(), byte);
@@ -661,16 +763,19 @@ pub fn run(
             continue;
         }
 
-        if !font_sent {
-            font_sent = true;
+        if new_look {
+            new_look = false;
             let mut records = font.records();
-            if resume {
-                // The last session may have ended with the help on the screen.
-                records.extend(&help(false, columns, theme)[..4]);
-            }
-            if resume || theme != DARK {
-                records.extend([1, BORDER_ADDRESS, 0, theme.border]);
-                records.extend(clear(&font, theme));
+            records.extend([1, BORDER_ADDRESS, 0, theme.border]);
+            if !started {
+                started = true;
+                if resume {
+                    // The last session may have ended with the help on the screen.
+                    records.extend(&help(false, columns, theme)[..4]);
+                }
+                if resume || theme != DARK {
+                    records.extend(clear(&font, theme));
+                }
             }
             records.push(0);
             block_on(port.write_all(&records, Some(timeout)))?;
@@ -703,7 +808,7 @@ pub fn run(
         if changed && !helping {
             changed = false;
             gathering = None;
-            let new = render(parser.screen(), theme);
+            let new = render(&font, parser.screen(), theme);
             let (rows, mut frame) = update(&font, &shown, &new);
             if rows.is_some() || !frame.is_empty() {
                 frame.push(0);
@@ -739,6 +844,10 @@ pub fn run(
 mod tests {
     use super::*;
 
+    fn font_for(columns: u16) -> Font {
+        Font::new(columns, font::tests::rom())
+    }
+
     fn screen(columns: u16, output: &str) -> Frame {
         themed(columns, output, DARK)
     }
@@ -747,7 +856,7 @@ mod tests {
         let mut parser = vt100::Parser::new(ROWS, columns, 0);
         parser.process(b"\x1b[?25l");
         parser.process(output.as_bytes());
-        render(parser.screen(), theme)
+        render(&font_for(columns), parser.screen(), theme)
     }
 
     /// What `c64/term.s` does with the records.
@@ -759,7 +868,7 @@ mod tests {
                 let at = usize::from((address & !TEXT) - BITMAP_ADDRESS);
                 assert!(at % 8 == 0 && at + codes.len() * 4 <= BITMAP);
                 for (cell, pair) in frame[at..].chunks_mut(8).zip(codes.chunks(2)) {
-                    let [left, right] = [pair[0], pair[1]].map(|c| font.0[usize::from(c)]);
+                    let [left, right] = [pair[0], pair[1]].map(|c| font.halves[usize::from(c)]);
                     for y in 0..8 {
                         cell[y] = left[y] | right[y];
                     }
@@ -787,8 +896,8 @@ mod tests {
     #[test]
     fn records_turn_one_frame_into_another() {
         let mut frame = blank_frame(DARK);
-        for columns in [80, 40] {
-            let font = Font::new(columns);
+        for columns in [80, 64, 40] {
+            let font = font_for(columns);
             let full = "Wide text ⣿ ".repeat(200);
             for text in ["hello", "\x1b[41mred\x1b[25;40Hx", &full, "\x1b[2J"] {
                 let new = screen(columns, text);
@@ -802,8 +911,8 @@ mod tests {
 
     #[test]
     fn clearing_removes_an_earlier_session() {
-        for columns in [40, 80] {
-            let font = Font::new(columns);
+        for columns in [40, 64, 80] {
+            let font = font_for(columns);
             let mut frame = screen(columns, "\x1b[31;44mold\x1b[25;1H\x1b[7mtext");
             apply(&font, &mut frame, &clear(&font, CLASSIC));
             assert!(frame == blank_frame(CLASSIC));
@@ -820,7 +929,7 @@ mod tests {
     fn text_goes_as_character_codes() {
         for columns in [80, 40] {
             let new = screen(columns, &"#".repeat(usize::from(columns)));
-            let records = diff(&Font::new(columns), &blank_frame(DARK), &new);
+            let records = diff(&font_for(columns), &blank_frame(DARK), &new);
             assert_eq!(records.len(), 3 + 2 * 40);
         }
     }
@@ -829,7 +938,7 @@ mod tests {
     fn a_full_change_stays_within_the_c64_screen() {
         let new = [0x55; BITMAP + COLOURS];
         let mut frame = blank_frame(DARK);
-        let font = Font::new(80);
+        let font = font_for(80);
         let records = diff(&font, &frame, &new);
         apply(&font, &mut frame, &records);
         assert!(frame == new);
@@ -841,7 +950,7 @@ mod tests {
         let lines = |from: usize| (from..from + 24).map(line).collect::<Vec<_>>().join("\r\n");
         // The last row is a status line that stays.
         let page = |from| screen(80, &format!("{}\x1b[25;1H\x1b[7mstatus", lines(from)));
-        let font = Font::new(80);
+        let font = font_for(80);
         let old = page(10);
         for from in [9, 11, 13] {
             let new = page(from);
@@ -858,7 +967,7 @@ mod tests {
 
     #[test]
     fn small_changes_do_not_scroll() {
-        let (rows, records) = update(&Font::new(80), &screen(80, "$ l"), &screen(80, "$ ls"));
+        let (rows, records) = update(&font_for(80), &screen(80, "$ l"), &screen(80, "$ ls"));
         assert!(rows.is_none());
         assert!(!records.is_empty());
     }
@@ -889,10 +998,52 @@ mod tests {
     }
 
     #[test]
-    fn forty_columns_double_the_pixels() {
-        assert_eq!(stretch(0b1010), 0b1100_1100);
-        let frame = screen(40, "|");
-        assert_eq!(frame[1], stretch(0x4));
+    fn forty_columns_use_the_font_of_the_c64() {
+        let frame = screen(40, "aB\x1b[4m ");
+        assert_eq!(frame[1..8], [2; 7]);
+        assert_eq!(frame[9..16], [67; 7]);
+        assert_eq!(frame[16..24], [0, 0, 0, 0, 0, 0, 0, 0xff]);
+    }
+
+    #[test]
+    fn sixty_four_columns_cross_the_cells() {
+        // Eight characters in five cells
+        let text = "Ab#dE_|h";
+        let frame = screen(64, text);
+        for y in 0..8 {
+            let row = (0..5).fold(0u64, |bits, x| bits << 8 | u64::from(frame[x * 8 + y]));
+            let glyphs = text.chars().map(|c| u64::from(font::medium(c)[y]));
+            assert_eq!(row, glyphs.fold(0, |bits, g| bits << 5 | g));
+        }
+        // The character with most of the cell chooses, and a highlight stays visible.
+        let frame = screen(64, "\x1b[31mA\x1b[32mB\x1b[0;7m \x1b[0m");
+        assert_eq!(frame[BITMAP..][..2], [0x20, 0x50]);
+        let frame = screen(64, "A\x1b[7m ");
+        assert_eq!(frame[0] & 7, 7);
+    }
+
+    #[test]
+    fn the_font_comes_after_early_keys() {
+        struct Viewer(Vec<u8>, Vec<u8>);
+        impl Port for Viewer {
+            async fn read(&mut self, buf: &mut [u8], _: Option<Duration>) -> Result<usize> {
+                let n = buf.len().min(self.0.len());
+                buf[..n].copy_from_slice(&self.0[..n]);
+                self.0.drain(..n);
+                Ok(n)
+            }
+            async fn write_all(&mut self, data: &[u8], _: Option<Duration>) -> Result<()> {
+                self.1.extend(data);
+                Ok(())
+            }
+        }
+        let mut sent = vec![0x80, 0x41, 0, 0x81, 0x42, 0];
+        sent.extend(font::tests::rom());
+        let mut viewer = Viewer(sent, Vec::new());
+        let rom = read_rom(&mut viewer, Duration::ZERO).unwrap();
+        assert!(rom == font::tests::rom() && viewer.0.is_empty());
+        assert_eq!(viewer.1, [1, 5, 0, 0]);
+        assert!(read_rom(&mut Viewer(vec![0], Vec::new()), Duration::ZERO).is_err());
     }
 
     #[test]
@@ -932,7 +1083,7 @@ mod tests {
         let lines: Vec<_> = (0..60).map(|i| format!("line {i}")).collect();
         parser.process(lines.join("\r\n").as_bytes());
         let top = |parser: &vt100::Parser| parser.screen().rows(0, 80).next().unwrap();
-        let live = render(parser.screen(), DARK);
+        let live = render(&font_for(80), parser.screen(), DARK);
 
         assert!(look_back(parser.screen_mut(), 0x8b));
         assert_eq!(top(&parser), "line 11");
@@ -947,7 +1098,7 @@ mod tests {
 
         assert!(!look_back(parser.screen_mut(), b'A'));
         assert_eq!(top(&parser), "line 36");
-        assert!(render(parser.screen(), DARK) != live);
+        assert!(render(&font_for(80), parser.screen(), DARK) != live);
     }
 
     #[test]
@@ -957,7 +1108,7 @@ mod tests {
             parser.process("\r\n".repeat(60).as_bytes());
             parser.process(b"\x1b[11;1H");
             parser.screen_mut().set_scrollback(back);
-            let frame = render(parser.screen(), DARK);
+            let frame = render(&font_for(40), parser.screen(), DARK);
             (0..25)
                 .filter(|row| frame[row * 320] == 0xff)
                 .collect::<Vec<_>>()

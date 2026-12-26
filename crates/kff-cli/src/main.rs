@@ -113,7 +113,7 @@ enum Command {
     /// Use the C64 as a terminal for a command [default: your shell]
     Term {
         /// Screen width
-        #[arg(long = "cols", default_value = "80", value_parser = ["40", "80"])]
+        #[arg(long = "cols", default_value = "80", value_parser = ["40", "64", "80"])]
         columns: String,
         /// Light blue on blue, like the C64 after power-on
         #[arg(long)]
@@ -859,7 +859,7 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
             vice,
             command,
         } => {
-            let columns = if columns == "40" { 40 } else { 80 };
+            let columns = columns.parse().expect("clap allows only numbers");
             let theme = if *blue { term::CLASSIC } else { term::DARK };
             eprintln!("SHIFT+F1 on the C64 shows its keys");
             let programs = (term::VIEWER, vice::TERM);

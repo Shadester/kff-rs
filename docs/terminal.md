@@ -9,7 +9,8 @@ from it. Start with the launcher showing on the C64:
 ```sh
 kff term                        # your shell
 kff term -- claude              # any command
-kff term --cols 40 -- ssh host  # bigger letters
+kff term --cols 40 -- ssh host  # bigger letters, in the font of the C64
+kff term --cols 64              # between the two
 kff term --blue                 # light blue on blue, like C64 BASIC
 kff term --vice                 # in the VICE emulator, no cartridge needed
 ```
@@ -42,7 +43,14 @@ The command runs on your computer, which draws the screen and sends what
 changed; the C64 shows it and sends key presses back. 80 columns (the default)
 uses a 4 pixel wide font, and each pair of characters shares its two colours.
 It is easiest to read on a sharp picture; over composite video, try
-`--cols 40`.
+`--cols 64` or `--cols 40`.
+
+64 columns uses a 5 pixel wide font. Its characters cross the 8 pixel wide colour cells, so
+the edge of a character can get the colour of the one beside it. 40 columns uses the font in
+the ROM of your C64.
+
+SHIFT with F3 changes the width while a program runs, and C= with F3 changes between black
+and blue. The program sees this like a new window size.
 
 Anyone at the C64 keyboard can use your account while a session runs. When the
 command exits, run `kff reset` to get the launcher back. C= with DEL does both at once.
@@ -81,6 +89,8 @@ tape the parts together. [`keycard.py`](keycard.py) draws it.
 | SHIFT or C= with F1 | nothing: shows these keys on the C64 |
 | SHIFT + RETURN | Alt+Enter (new line in Claude Code) |
 | DEL, INST, cursor keys, HOME, CLR | Backspace, Delete, arrows, Home, End |
+| SHIFT + F3 | nothing: next width, 40, 64 or 80 columns |
+| C= with F3 | nothing: black or blue |
 | C= with DEL | nothing: ends the command and shows the cartridge launcher |
 | £, ↑ | `\`, `^` |
 | C= with `:` `;` `-` | `{` `}` `_` |

@@ -39,11 +39,15 @@ command <-> pty <-> vt100 crate -> render() -> diff() -> USB -> term.s pokes mem
   colour byte per 8x8 cell at `$0400` (foreground high nibble, background low).
   A frame is 9000 bytes, of which only changes are sent.
 - **80x25** (default): 4x8 glyphs, two characters per cell, so each pair shares
-  two colours. `pair()` picks them: a visible character wins, and the other
-  half's pixels are inverted if its background is then the foreground, which
+  two colours. `cell()` picks them: the visible character with the most pixels in the cell
+  wins, and another one's pixels are inverted if its background is then the foreground, which
   keeps cursors and highlights visible.
-- **40x25** (`--cols 40`): the same glyphs with doubled pixels, colours per
-  character.
+- **64x25** (`--cols 64`): 5x8 glyphs, up to three characters per cell. They do not fit in
+  halves of cells, so they go as pixels, which costs the C64 about the same.
+- **40x25** (`--cols 40`): the font of the C64, colours per character. `read_rom()` gets it from
+  the ROM of the C64 at the start (address 5), so that it is not in this repository.
+- SHIFT+F3 changes the width and C= with F3 the theme, in `run()`: `new_look` sends the font and
+  the border again, and `diff()` does the rest.
 - Colours: default is light grey on black, or light blue on blue with `--blue`
   (`Theme`). Bold default text is white, dim is grey.
   The 16 ANSI colours map by table, 256-colour and RGB to the nearest C64 colour.
