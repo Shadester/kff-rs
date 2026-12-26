@@ -873,7 +873,12 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
             let programs = (term::VIEWER, vice::TERM);
             let mut port = start(cli, vice, programs, *no_load)?;
             let timeout = slow(&port, timeout);
-            let result = term::run(&mut port, command, columns, theme, *no_load, timeout);
+            let fill = if port.is_vice() {
+                term::FILL_VICE
+            } else {
+                term::FILL
+            };
+            let result = term::run(&mut port, command, columns, theme, *no_load, fill, timeout);
             port.end(result)?;
             json!({})
         }

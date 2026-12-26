@@ -47,6 +47,8 @@ command <-> pty <-> vt100 crate -> render() -> diff() -> USB -> term.s pokes mem
 - **40x25** (`--cols 40`): the font of the C64, colours per character. `read_rom()` gets it from
   the ROM of the C64 at the start (address 5), so that it is not in this repository.
 - `--classic` (`Theme::colours` is false) ignores the colours of programs; inverse still works.
+- Fill: a record with address 6 repeats a byte, for empty areas and colours. `literals()` makes
+  them. In VICE they are shorter (`FILL_VICE`), as its chip loses bytes meanwhile.
 - SHIFT+F3 changes the width and C= with F3 the theme, in `run()`: `new_look` sends the font and
   the border again, and `diff()` does the rest.
 - Colours: default is light grey on black, or light blue on blue with `--blue`

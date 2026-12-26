@@ -7,7 +7,7 @@
 //! answers it before the rest of the frame is sent, as copying takes a while.
 //! Address 1 is the border: the data is its colour.
 //! Addresses 2 to 4 show and hide the help, see `help()`. Address 5 asks for the font
-//! of the C64: it answers 0 and then 1024 bytes.
+//! of the C64: it answers 0 and then 1024 bytes. Address 6 repeats a byte, see `fill()`.
 //! C64 to host: 0 when a scroll or a frame is done, or
 //! `$80 | modifiers, PETSCII`.
 
@@ -37,6 +37,14 @@ const COLOURS_ADDRESS: u16 = 0x0400;
 const FONT_ADDRESS: u16 = 0x1000;
 /// Not a real address, as the viewer can only store below $8000.
 const BORDER_ADDRESS: u8 = 1;
+/// Not a real address either.
+const FILL_ADDRESS: u8 = 6;
+/// The longest fill: a cartridge waits for the C64, but the serial chip in VICE loses
+/// bytes that arrive during a long one.
+pub const FILL: usize = 255;
+pub const FILL_VICE: usize = 64;
+/// The shortest fill that is faster than sending the bytes.
+const FILL_GAIN: usize = 20;
 /// Marks the address of a record with character codes.
 const TEXT: u16 = 0x8000;
 
@@ -253,10 +261,12 @@ struct Font {
     /// Characters of 64 columns do not fit in halves and go as pixels, so there it is the
     /// one of 80, for the help.
     halves: [Glyph; 256],
+    /// The longest fill that the C64 may get.
+    fill: usize,
 }
 
 impl Font {
-    fn new(columns: u16, rom: Rom) -> Self {
+    fn new(columns: u16, rom: Rom, fill: usize) -> Self {
         let mut halves = [[0; 8]; 256];
         for (code, c) in font::coded().enumerate() {
             let (left, right) = if columns == 40 {
@@ -273,6 +283,7 @@ impl Font {
             columns,
             rom,
             halves,
+            fill,
         }
     }
 
@@ -300,7 +311,13 @@ impl Font {
             .flat_map(|y| self.halves.map(|half| half[y]))
             .collect();
         let mut out = Vec::new();
-        literals(&vec![!0; bytes.len()], &bytes, FONT_ADDRESS, &mut out);
+        literals(
+            self.fill,
+            &vec![!0; bytes.len()],
+            &bytes,
+            FONT_ADDRESS,
+            &mut out,
+        );
         out
     }
 
@@ -316,11 +333,21 @@ impl Font {
 }
 
 /// Adds the records with the bytes that differ. `address` is that of the first.
-fn literals(old: &[u8], new: &[u8], address: u16, out: &mut Vec<u8>) {
+/// Long runs of the same byte become fills of up to `fill` bytes.
+fn literals(fill: usize, old: &[u8], new: &[u8], address: u16, out: &mut Vec<u8>) {
+    let runs = runs(new);
     let mut i = 0;
     while i < new.len() {
         if old[i] == new[i] {
             i += 1;
+            continue;
+        }
+        let run = runs[i].min(fill);
+        let end = (i..i + run).rfind(|&at| old[at] != new[at]).unwrap_or(i) + 1;
+        if end - i >= FILL_GAIN {
+            let [lo, hi] = (address + i as u16).to_le_bytes();
+            out.extend([(end - i) as u8, FILL_ADDRESS, 0, lo, hi, new[i]]);
+            i = end;
             continue;
         }
         // Short unchanged gaps cost less than a new record header.
@@ -328,6 +355,9 @@ fn literals(old: &[u8], new: &[u8], address: u16, out: &mut Vec<u8>) {
         let mut j = end;
         while j < new.len() && j - i < 255 && j - end < 3 {
             if old[j] != new[j] {
+                if runs[j] >= 2 * FILL_GAIN {
+                    break; // a fill does this better
+                }
                 end = j + 1;
             }
             j += 1;
@@ -339,18 +369,31 @@ fn literals(old: &[u8], new: &[u8], address: u16, out: &mut Vec<u8>) {
     }
 }
 
+/// How many times each byte comes in a row from there on.
+fn runs(bytes: &[u8]) -> Vec<usize> {
+    let mut runs = vec![1; bytes.len()];
+    for i in (1..bytes.len()).rev() {
+        if bytes[i - 1] == bytes[i] {
+            runs[i - 1] = runs[i] + 1;
+        }
+    }
+    runs
+}
+
 /// The size of each record and about how many cycles the C64 needs for it, counted
 /// from `term.s`.
 fn costs(mut records: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
     std::iter::from_fn(move || {
-        let [length, _, hi, ..] = records else {
+        let [length, lo, hi, ..] = records else {
             return None;
         };
         let n = usize::from(*length);
         let (size, cost) = if hi & 0x80 != 0 {
             (3 + 2 * n, 140 + 184 * n)
+        } else if [*lo, *hi] == [FILL_ADDRESS, 0] {
+            (3 + 3, 250 + 11 * n)
         } else {
-            (3 + n, 100 + 24 * n)
+            (3 + n, 120 + 24 * n)
         };
         records = &records[size..];
         Some((size, cost))
@@ -384,15 +427,24 @@ fn send(port: &mut impl Port, records: &[u8], timeout: Duration) -> Result<()> {
 /// character codes or as pixels, whichever is faster.
 fn diff(font: &Font, old: &Frame, new: &Frame) -> Vec<u8> {
     let mut out = Vec::new();
-    literals(&old[BITMAP..], &new[BITMAP..], COLOURS_ADDRESS, &mut out);
+    literals(
+        font.fill,
+        &old[BITMAP..],
+        &new[BITMAP..],
+        COLOURS_ADDRESS,
+        &mut out,
+    );
 
+    // Fills are the fastest for at least four cells of the same byte.
+    let runs = runs(&new[..BITMAP]);
+    let plain = |cell: usize| runs[cell * 8] >= 4 * 8;
     let mut old = *old;
     let mut cell = 0;
     while cell < COLOURS {
         let mut codes = Vec::new();
         for i in (cell..COLOURS).take(255) {
             let at = i * 8..i * 8 + 8;
-            if old[at.clone()] == new[at.clone()] {
+            if old[at.clone()] == new[at.clone()] || plain(i) {
                 break;
             }
             let Some(pair) = font.codes(&new[at]) else {
@@ -408,7 +460,13 @@ fn diff(font: &Font, old: &Frame, new: &Frame) -> Vec<u8> {
             text.extend_from_slice(&(address | TEXT).to_le_bytes());
             text.extend_from_slice(&codes);
             let mut pixels = Vec::new();
-            literals(&old[at.clone()], &new[at.clone()], address, &mut pixels);
+            literals(
+                font.fill,
+                &old[at.clone()],
+                &new[at.clone()],
+                address,
+                &mut pixels,
+            );
             if cycles(&text) < cycles(&pixels) {
                 out.extend_from_slice(&text);
                 old[at.clone()].copy_from_slice(&new[at]);
@@ -416,7 +474,13 @@ fn diff(font: &Font, old: &Frame, new: &Frame) -> Vec<u8> {
         }
         cell += n.max(1);
     }
-    literals(&old[..BITMAP], &new[..BITMAP], BITMAP_ADDRESS, &mut out);
+    literals(
+        font.fill,
+        &old[..BITMAP],
+        &new[..BITMAP],
+        BITMAP_ADDRESS,
+        &mut out,
+    );
     out
 }
 
@@ -654,13 +718,15 @@ fn pty_error(e: impl std::fmt::Display) -> Error {
 
 /// Runs `command` with the C64 as its terminal, until it exits. The viewer
 /// must have been started on the C64. An empty command starts the shell.
-/// With `resume` the viewer may have served an earlier session.
+/// With `resume` the viewer may have served an earlier session. `fill` is the longest fill,
+/// `FILL` or `FILL_VICE`.
 pub fn run(
     port: &mut impl Port,
     command: &[String],
     mut columns: u16,
     mut theme: Theme,
     resume: bool,
+    fill: usize,
     timeout: Duration,
 ) -> Result<()> {
     if resume {
@@ -714,7 +780,7 @@ pub fn run(
 
     let mut parser =
         vt100::Parser::new_with_callbacks(ROWS, columns, SCROLLBACK, Replies::default());
-    let mut font = Font::new(columns, rom);
+    let mut font = Font::new(columns, rom, fill);
     let mut shown = blank_frame(theme);
     let mut waiting: Option<Instant> = None;
     // The rest of a frame that began with a scroll.
@@ -772,7 +838,7 @@ pub fn run(
                         theme = next_theme(theme);
                     } else {
                         columns = next_width(columns);
-                        font = Font::new(columns, rom);
+                        font = Font::new(columns, rom, fill);
                         parser.screen_mut().set_size(ROWS, columns);
                         pty.master.resize(size(columns)).map_err(pty_error)?;
                     }
@@ -891,7 +957,7 @@ mod tests {
     use super::*;
 
     fn font_for(columns: u16) -> Font {
-        Font::new(columns, font::tests::rom())
+        Font::new(columns, font::tests::rom(), FILL)
     }
 
     fn screen(columns: u16, output: &str) -> Frame {
@@ -922,7 +988,16 @@ mod tests {
                 records = rest;
                 continue;
             }
-            let (data, rest) = rest.split_at(usize::from(*length));
+            let (address, data, rest) = if address == u16::from(FILL_ADDRESS) {
+                let [lo, hi, byte, rest @ ..] = rest else {
+                    panic!("a short fill");
+                };
+                let data = vec![*byte; usize::from(*length)];
+                (u16::from_le_bytes([*lo, *hi]), data, rest)
+            } else {
+                let (data, rest) = rest.split_at(usize::from(*length));
+                (address, data.to_vec(), rest)
+            };
             let at = if address >= BITMAP_ADDRESS {
                 let at = usize::from(address - BITMAP_ADDRESS);
                 assert!(at + data.len() <= BITMAP);
@@ -933,7 +1008,7 @@ mod tests {
                 BITMAP + at
             };
             assert!(!data.is_empty());
-            frame[at..at + data.len()].copy_from_slice(data);
+            frame[at..at + data.len()].copy_from_slice(&data);
             records = rest;
         }
         assert!(records.is_empty());
@@ -991,6 +1066,21 @@ mod tests {
             seen.push(theme.colours);
         }
         assert!(theme == DARK && seen == [true, false, true]);
+    }
+
+    #[test]
+    fn empty_areas_are_filled() {
+        for fill in [FILL, FILL_VICE] {
+            for columns in [40, 64, 80] {
+                let font = Font::new(columns, font::tests::rom(), fill);
+                let mut frame = screen(columns, &"Some text. ".repeat(180));
+                let new = screen(columns, "\x1b[12Hleft                right\x1b[44m\x1b[K");
+                let records = diff(&font, &frame, &new);
+                assert!(records.len() < 1500 && cycles(&records) < 150_000);
+                apply(&font, &mut frame, &records);
+                assert!(frame == new);
+            }
+        }
     }
 
     #[test]

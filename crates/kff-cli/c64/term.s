@@ -11,6 +11,8 @@
 ; one byte, its colours. It uses the second screen, so no scroll may come between.
 ; Address 5 asks for the font of the C64: the answer is 0, then the first 128
 ; characters of the lower case set. The data is one byte, not used.
+; Address 6 fills memory: the data is the real address and the byte to repeat, length
+; times.
 ; With bit 7 of the address set, length counts 8x8 cells and the data is two
 ; character codes for each: the left half, then the right half plus $80. The
 ; host stores the font for this at FONT, like any other data.
@@ -147,13 +149,7 @@ data:   sta length
         jsr get
         beq far
         bmi text
-        cmp #>FONT
-        bcc screens             ; colours
-        cmp #>BITMAP
-        bcc store               ; there is only one font
-screens:
-        ora screen
-store:  sta dest+1
+        jsr place
         ldy #0
 copy:
 .ifdef ACIA
@@ -227,6 +223,8 @@ page:
         bcc next
 
 overlay:
+        cmp #6
+        beq repeat
         cmp #5
         beq letters
         cmp #4
@@ -235,6 +233,27 @@ overlay:
         lda screen
         jsr show
         jmp main
+
+repeat: jsr get
+        sta dest
+        jsr get
+        jsr place
+        jsr get
+        ldy length
+:       dey
+        sta (dest),y
+        bne :-                  ; from dey
+        jmp main
+
+; Set the high byte of the address to A, on the screen in use.
+place:  cmp #>FONT
+        bcc screens             ; colours
+        cmp #>BITMAP
+        bcc store               ; there is only one font
+screens:
+        ora screen
+store:  sta dest+1
+        rts
 
 ; Send the font, from the ROM under the I/O.
 letters:
