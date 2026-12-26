@@ -179,6 +179,7 @@ function onPick(id, use) {
 const run = (entry) =>
   transfer(`Run ${entry ?? file.name}`, async () => {
     sidStarted = null;
+    if (running) await serial.reset(); // back to the launcher
     running = "unknown";
     await kff.run(serial, file.name, file.data, entry, onEvent);
   });
@@ -546,10 +547,15 @@ function wire() {
     drop.classList.add("over");
   });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-  drop.addEventListener("drop", (e) => {
+  drop.addEventListener("drop", async (e) => {
     e.preventDefault();
     drop.classList.remove("over");
-    if (e.dataTransfer.files.length) choose(e.dataTransfer.files);
+    const before = file;
+    await choose(e.dataTransfer.files);
+    // A single program needs no choice, so it runs at once.
+    if (!file || file === before || !/\.(prg|p00)$/i.test(file.name)) return;
+    if (serial.port) run(undefined);
+    else status("Connect the cartridge, then press Run");
   });
   $("run").addEventListener("click", () => run(undefined));
   $("mode").addEventListener("change", convert);

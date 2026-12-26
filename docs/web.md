@@ -6,7 +6,8 @@ Open <https://www.shinynewthings.net/kungfuflash-rs/>.
 
 Choose a program, a disk or tape image, a [picture](pictures.md) or a
 [SID file](music.md#sid-files), and the page shows what it can do with it. Pictures have a
-preview, except NUFLI.
+preview, except NUFLI. A PRG or P00 that you drop on the page runs at once, when the
+cartridge is connected.
 
 Choose several SID files at once for a playlist, with an `.m3u` file to set their order,
 or else they play by name. Add
