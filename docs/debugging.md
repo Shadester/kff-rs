@@ -108,5 +108,5 @@ and debug your programs on the C64. To have it in all your projects:
 ```sh
 mkdir -p ~/.claude/skills/kff
 curl -fsSL -o ~/.claude/skills/kff/SKILL.md \
-    https://raw.githubusercontent.com/Shadester/kungfuflash-rs/main/skills/kff/SKILL.md
+    https://raw.githubusercontent.com/Shadester/kff-rs/main/skills/kff/SKILL.md
 ```

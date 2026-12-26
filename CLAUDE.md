@@ -1,4 +1,4 @@
-# kungfuflash-rs
+# kff-rs
 
 Rust tools for the Kung Fu Flash C64 cartridge over USB serial. README.md is a short front page;
 the details are in `docs/*.md`.

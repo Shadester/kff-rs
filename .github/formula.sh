@@ -7,14 +7,14 @@ dir=$2
 asset() {
     file="kff-$1.tar.gz"
     sum=$( (command -v sha256sum >/dev/null && sha256sum "$dir/$file" || shasum -a 256 "$dir/$file") | cut -d' ' -f1)
-    printf '      url "https://github.com/Shadester/kungfuflash-rs/releases/download/v%s/%s"\n' "$version" "$file"
+    printf '      url "https://github.com/Shadester/kff-rs/releases/download/v%s/%s"\n' "$version" "$file"
     printf '      sha256 "%s"\n' "$sum"
 }
 
 cat <<RUBY
 class Kff < Formula
   desc "Kung Fu Flash USB tools and C64 terminal"
-  homepage "https://github.com/Shadester/kungfuflash-rs"
+  homepage "https://github.com/Shadester/kff-rs"
   license "Zlib"
 
   on_macos do

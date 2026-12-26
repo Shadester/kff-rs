@@ -1,4 +1,4 @@
-# kungfuflash-rs
+# kff-rs
 
 Connect your Commodore 64 to your computer with the USB port of a
 [Kung Fu Flash](https://codeberg.org/KimJorgensen/KungFuFlash) or
@@ -11,7 +11,7 @@ Connect your Commodore 64 to your computer with the USB port of a
 - use a folder as its [disk drive](docs/disks.md), and copy floppies and tapes,
 - [debug and test](docs/debugging.md) your own programs.
 
-**[Try it in your browser](https://www.shinynewthings.net/kungfuflash-rs/)**, with nothing to install, or use the
+**[Try it in your browser](https://www.shinynewthings.net/kff-rs/)**, with nothing to install, or use the
 `kff` command:
 
 ```sh
@@ -79,7 +79,7 @@ See [all commands](docs/commands.md).
 
 ## In the browser
 
-The [web page](https://www.shinynewthings.net/kungfuflash-rs/) runs programs, shows
+The [web page](https://www.shinynewthings.net/kff-rs/) runs programs, shows
 pictures, plays SID files and the bass line, and copies disks and tapes, with nothing to
 install. It needs Chrome, Edge or Opera on a computer. [More](docs/web.md)
 
@@ -96,16 +96,16 @@ brew install Shadester/tap/kff
 With [mise](https://mise.jdx.dev):
 
 ```sh
-mise use -g github:Shadester/kungfuflash-rs
+mise use -g github:Shadester/kff-rs
 ```
 
 On Windows, use mise or download the zip from the
-[releases page](https://github.com/Shadester/kungfuflash-rs/releases/latest),
+[releases page](https://github.com/Shadester/kff-rs/releases/latest),
 which also has the macOS and Linux archives.
 To build it yourself, with [Rust](https://rustup.rs) 1.88 or newer:
 
 ```sh
-cargo install --git https://github.com/Shadester/kungfuflash-rs kff-cli
+cargo install --git https://github.com/Shadester/kff-rs kff-cli
 ```
 
 Then connect the cartridge with USB, turn on the C64 so that the cartridge launcher

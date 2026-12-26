@@ -2,7 +2,7 @@
 
 # Web version
 
-Open <https://www.shinynewthings.net/kungfuflash-rs/>.
+Open <https://www.shinynewthings.net/kff-rs/>.
 
 Choose a program, a disk or tape image, a [picture](pictures.md) or a
 [SID file](music.md#sid-files), and the page shows what it can do with it. Pictures have a
