@@ -6,6 +6,7 @@
 mod debug;
 mod disasm;
 mod editor;
+mod ef3usb;
 mod folder;
 mod font;
 mod inputs;
@@ -271,8 +272,11 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
-    /// Start the ef3usb helper on the C64 (needed by the commands below)
-    Helper { ef3usb_prg: PathBuf },
+    /// Start the ef3usb helper on the C64. The commands below do this themselves
+    Helper {
+        /// Your own copy of ef3usb.prg [default: downloaded once]
+        file: Option<PathBuf>,
+    },
     /// [helper] Run a program
     Exec { file: PathBuf },
     /// [helper] Copy a file, or the files in an image, to the C64's drive
@@ -584,6 +588,29 @@ fn open_reset(cli: &Cli) -> Result<Serial> {
     Serial::open_retry(&path, cli.baud)
 }
 
+/// The port with the helper at its menu. If it does not answer, this resets the C64 and
+/// starts it.
+fn with_helper(cli: &Cli) -> Result<Serial> {
+    let path = port::find(cli.port.as_deref())?;
+    let mut port = Serial::open(&path, cli.baud)?;
+    if block_on(helper::running(&mut port))? {
+        return Ok(port);
+    }
+    drop(port);
+    let program = ef3usb::program()?; // before the reset, as it can fail
+    let mut port = open_reset(cli)?;
+    start_helper(cli, &mut port, &program)?;
+    Ok(port)
+}
+
+fn start_helper(cli: &Cli, port: &mut Serial, program: &[u8]) -> Result<()> {
+    let program = formats::load_program("ef3usb.prg", program, None)?;
+    let timeout = Duration::from_secs(cli.timeout.max(1));
+    block_on(launcher::send_prg(port, &program, timeout, &mut progress()))?;
+    eprintln!("helper started");
+    Ok(())
+}
+
 /// Shows what a test program sends, until 0 and its result. Returns the text.
 fn test_result<P: Port>(port: &mut P, timeout: Duration, out: &mut dyn Write) -> Result<String> {
     let mut text = Vec::new();
@@ -818,17 +845,13 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
             }
             json!({"name": name, "bytes": program.data.len()})
         }
-        Command::Helper { ef3usb_prg } => {
-            let program =
-                formats::load_program(&file_name(ef3usb_prg), &read_file(ef3usb_prg)?, None)?;
-            block_on(launcher::send_prg(
-                &mut open()?,
-                &program,
-                timeout,
-                &mut report,
-            ))?;
-            eprintln!("helper started");
-            json!({"bytes": program.data.len()})
+        Command::Helper { file } => {
+            let program = match file {
+                Some(file) => read_file(file)?,
+                None => ef3usb::program()?,
+            };
+            start_helper(cli, &mut open_reset(cli)?, &program)?;
+            json!({"bytes": program.len()})
         }
         Command::Dir { image } => {
             let data = read_file(image)?;
@@ -1181,7 +1204,7 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
         Command::Exec { file } => {
             let program = formats::load_program(&file_name(file), &read_file(file)?, None)?;
             block_on(helper::execute(
-                &mut open()?,
+                &mut with_helper(cli)?,
                 &program,
                 timeout,
                 &mut report,
@@ -1190,25 +1213,35 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
         }
         Command::Copy { file } => {
             let files = helper::files_to_copy(&file_name(file), &read_file(file)?)?;
-            block_on(helper::copy(&mut open()?, &files, timeout, &mut report))?;
+            block_on(helper::copy(
+                &mut with_helper(cli)?,
+                &files,
+                timeout,
+                &mut report,
+            ))?;
             json!({"files": files.len()})
         }
         Command::Xfer { dir, p00 } => {
             fs::create_dir_all(dir).map_err(|e| Error::Io(e.to_string()))?;
             let mut saved = Vec::new();
-            block_on(helper::xfer(&mut open()?, timeout, &mut report, |file| {
-                let extension = if *p00 { "p00" } else { "prg" };
-                let path = free_path(dir, &petscii::safe_file_name(&file.name), extension);
-                let mut data = Vec::new();
-                if *p00 {
-                    data.extend_from_slice(&formats::p00_header(&file.name));
-                }
-                data.extend_from_slice(&file.data);
-                write_file(&path, &data)?;
-                eprintln!("saved {}", path.display());
-                saved.push(path.display().to_string());
-                Ok(())
-            }))?;
+            block_on(helper::xfer(
+                &mut with_helper(cli)?,
+                timeout,
+                &mut report,
+                |file| {
+                    let extension = if *p00 { "p00" } else { "prg" };
+                    let path = free_path(dir, &petscii::safe_file_name(&file.name), extension);
+                    let mut data = Vec::new();
+                    if *p00 {
+                        data.extend_from_slice(&formats::p00_header(&file.name));
+                    }
+                    data.extend_from_slice(&file.data);
+                    write_file(&path, &data)?;
+                    eprintln!("saved {}", path.display());
+                    saved.push(path.display().to_string());
+                    Ok(())
+                },
+            ))?;
             json!({"files": saved})
         }
         Command::WriteDisk {
@@ -1230,7 +1263,7 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
             };
             let data = read_file(image)?;
             block_on(helper::write_disk(
-                &mut open()?,
+                &mut with_helper(cli)?,
                 &data,
                 options,
                 timeout.max(Duration::from_secs(30)),
@@ -1255,7 +1288,7 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
                 }
             };
             let image = block_on(helper::read_disk(
-                &mut open()?,
+                &mut with_helper(cli)?,
                 format,
                 *kernal,
                 timeout.max(Duration::from_secs(30)),
@@ -1270,17 +1303,26 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
                     "this erases the floppy in the drive; add --yes to continue".into(),
                 ));
             }
-            block_on(helper::format(&mut open()?, *forty, timeout))?;
+            block_on(helper::format(&mut with_helper(cli)?, *forty, timeout))?;
             json!({"tracks": if *forty { 40 } else { 35 }})
         }
         Command::TapWrite { file } => {
             let data = read_file(file)?;
-            block_on(helper::tap_write(&mut open()?, &data, timeout, &mut report))?;
+            block_on(helper::tap_write(
+                &mut with_helper(cli)?,
+                &data,
+                timeout,
+                &mut report,
+            ))?;
             json!({"bytes": data.len()})
         }
         Command::TapRead { output, force } => {
             refuse_overwrite(output, *force)?;
-            let tap = block_on(helper::tap_read(&mut open()?, timeout, &mut report))?;
+            let tap = block_on(helper::tap_read(
+                &mut with_helper(cli)?,
+                timeout,
+                &mut report,
+            ))?;
             write_file(output, &tap)?;
             json!({"file": output.display().to_string(), "bytes": tap.len()})
         }
@@ -1302,7 +1344,7 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
             json!({"output": output})
         }
         Command::Test { file: None } => {
-            block_on(helper::test(&mut open()?, timeout, &mut report))?;
+            block_on(helper::test(&mut with_helper(cli)?, timeout, &mut report))?;
             eprintln!("the link works; restart the C64");
             json!({})
         }

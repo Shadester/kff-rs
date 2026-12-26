@@ -19,6 +19,8 @@ kff run prog.prg --monitor --petscii --duration 10
 - `--json` puts `{"ok":…}` on stdout. Messages and progress go to stderr.
 - A launcher timeout means the C64 is not showing the launcher: `kff reset`.
 - `write-disk --yes` and `format --yes` destroy a real floppy. Ask the user first.
+- The disk and tape commands start the `ef3usb` helper themselves (`with_helper()`), which resets
+  the C64 unless it runs already. `ef3usb.rs` downloads it, as it has no license: do not add it here.
 - `xfer`, `tap-write` and `tap-read` wait for the user to act on the C64.
 
 ## How `kff term` works

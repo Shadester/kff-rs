@@ -27,15 +27,14 @@ async fn start<P: Port>(port: &mut P, command: Command, timeout: Duration) -> Re
     let t = Some(timeout);
     port.write_all(&[0xb3, 0x68, 0x92, command as u8], t)
         .await?;
-    let ack =
-        port.read_byte(t, "acknowledge").await.map_err(|e| {
-            match e {
-        Error::Timeout(_) => Error::Timeout(
-            "no reply from the helper; run `kff helper ef3usb.prg` first and leave it at its menu"
-                .into(),
-        ),
-        e => e,
-    }
+    let ack = port
+        .read_byte(t, "acknowledge")
+        .await
+        .map_err(|e| match e {
+            Error::Timeout(_) => Error::Timeout(
+                "no reply from the helper; run `kff helper` first and leave it at its menu".into(),
+            ),
+            e => e,
         })?;
     if ack != 0 {
         return Err(Error::Protocol(format!(
@@ -169,6 +168,15 @@ pub async fn copy<P: Port>(
         expect_ok(port, timeout.max(FORMAT_TIMEOUT), &name).await?;
     }
     port.write_all(&[0], t).await
+}
+
+/// Whether the helper is at its menu. Copying no files shows that and changes nothing.
+pub async fn running<P: Port>(port: &mut P) -> Result<bool> {
+    match copy(port, &[], Duration::from_secs(1), &mut |_| {}).await {
+        Ok(()) => Ok(true),
+        Err(Error::Timeout(_) | Error::Protocol(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// A file received from the C64's drive.

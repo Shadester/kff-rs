@@ -93,6 +93,17 @@ fn helper_needs_the_right_acknowledge() {
 }
 
 #[test]
+fn finds_a_running_helper() {
+    for (replies, running) in [(&b"\0"[..], true), (b"", false), (b"\x42", false)] {
+        let mut c64 = Fake::new(replies);
+        assert_eq!(run(helper::running(&mut c64)).unwrap(), running);
+        // The 0 ends the list of files, so that the helper goes back to its menu.
+        let sent = [0xb3, 0x68, 0x92, 0x01, 0];
+        assert_eq!(c64.sent, sent[..if running { 5 } else { 4 }]);
+    }
+}
+
+#[test]
 fn execute_in_both_link_widths() {
     let mut c64 = Fake::new(&[0, 0x10]);
     run(helper::execute(&mut c64, &program(), T, &mut quiet())).unwrap();

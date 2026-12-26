@@ -32,16 +32,23 @@ shows its PRG and P00 files. `--device 9` leaves device 8 to a real drive.
 
 ## Floppies, tapes and files
 
-These need the `ef3usb.prg` helper on the C64. It is not included here; get it
-from the
-[Kung Fu Flash repository](https://codeberg.org/KimJorgensen/KungFuFlash/src/branch/master/3rd_party/ef3utils).
+These need a disk drive or a Datasette at the C64, and the `ef3usb.prg` helper. `kff`
+starts the helper when it does not run yet, which resets the C64:
 
 ```sh
-kff helper ef3usb.prg           # start it from the launcher, then:
+kff read-disk backup.d64        # a floppy to an image
+kff write-disk game.d64 --yes   # and back
+kff xfer --dir ~/c64            # pick files on the C64
 ```
 
-The web page has a button that downloads the helper from that repository and
-starts it.
+The helper stays on the C64 for the next command. Its F3 key changes the device number of
+the drive. `kff reset` ends it.
+
+The helper is not part of `kff`. It is downloaded once from the
+[Kung Fu Flash repository](https://codeberg.org/KimJorgensen/KungFuFlash/src/branch/master/3rd_party/ef3utils)
+with `curl`, checked, and kept in `~/.cache/kff` (`%LOCALAPPDATA%\kff` on Windows).
+Without internet, start your own copy with `kff helper ef3usb.prg`. The web page has a
+button for the helper.
 
 | Command | What it does |
 |---|---|
