@@ -110,11 +110,8 @@ cargo install --git https://github.com/Shadester/kff-rs kff-cli
 
 Then connect the cartridge with USB, turn on the C64 so that the cartridge launcher
 shows, and check with `kff ports`. No driver is needed.
+`kff reset` needs Kung Fu Flash firmware 1.54 or newer.
 [Problems with the port?](docs/commands.md#serial-port)
-
-> **Status:** tested on a real PAL C64 with a Kung Fu Flash, firmware 1.55. `kff reset`
-> needs firmware 1.54 or newer. Not yet tested on hardware: copying floppies and tapes,
-> MIDI keyboards, NTSC machines and Kung Fu Flash 2.
 
 ## Credits
 
