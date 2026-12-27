@@ -162,50 +162,55 @@ pub fn load_program(file_name: &str, data: &[u8], entry: Option<&str>) -> Result
         })
     };
 
-    let program =
-        match ext.as_str() {
-            "crt" | "bin" | "rom" => return Err(Error::Format(
-                "the firmware cannot load cartridge images over USB; copy the file to the SD card"
-                    .into(),
-            )),
-            "d64" | "d71" | "d81" => {
-                let image = Image::parse(data)?;
-                let found = image
-                    .directory()?
-                    .into_iter()
-                    .find(|e| e.file_type() == 2 && e.is_copyable() && wanted(&e.name_string()))
-                    .ok_or_else(missing)?;
+    let program = match ext.as_str() {
+        "crt" => {
+            return Err(Error::Format(
+                "a CRT file is not a program; only `kff run` and the web page can start it".into(),
+            ))
+        }
+        "bin" | "rom" => {
+            return Err(Error::Format(
+                "the firmware cannot load ROM images over USB; copy the file to the SD card".into(),
+            ))
+        }
+        "d64" | "d71" | "d81" => {
+            let image = Image::parse(data)?;
+            let found = image
+                .directory()?
+                .into_iter()
+                .find(|e| e.file_type() == 2 && e.is_copyable() && wanted(&e.name_string()))
+                .ok_or_else(missing)?;
+            Program {
+                name: found.name,
+                data: image.read_file(&found)?,
+            }
+        }
+        "t64" => {
+            let found = t64_entries(data)?
+                .into_iter()
+                .find(|e| wanted(&t64_name(&e.name)))
+                .ok_or_else(missing)?;
+            let mut bytes = found.start.to_le_bytes().to_vec();
+            bytes.extend_from_slice(&data[found.data]);
+            Program {
+                name: found.name,
+                data: bytes,
+            }
+        }
+        _ => {
+            if entry.is_some() {
+                return Err(Error::Format("--entry only applies to images".into()));
+            }
+            if is_p00(&ext) {
+                parse_p00(data)?
+            } else {
                 Program {
-                    name: found.name,
-                    data: image.read_file(&found)?,
+                    name: name_from_file(file_name),
+                    data: data.to_vec(),
                 }
             }
-            "t64" => {
-                let found = t64_entries(data)?
-                    .into_iter()
-                    .find(|e| wanted(&t64_name(&e.name)))
-                    .ok_or_else(missing)?;
-                let mut bytes = found.start.to_le_bytes().to_vec();
-                bytes.extend_from_slice(&data[found.data]);
-                Program {
-                    name: found.name,
-                    data: bytes,
-                }
-            }
-            _ => {
-                if entry.is_some() {
-                    return Err(Error::Format("--entry only applies to images".into()));
-                }
-                if is_p00(&ext) {
-                    parse_p00(data)?
-                } else {
-                    Program {
-                        name: name_from_file(file_name),
-                        data: data.to_vec(),
-                    }
-                }
-            }
-        };
+        }
+    };
 
     if program.data.len() < 3 {
         return Err(Error::Format("program is empty".into()));
@@ -214,6 +219,40 @@ pub fn load_program(file_name: &str, data: &[u8], entry: Option<&str>) -> Result
         return Err(Error::Format("program is larger than 64 KiB".into()));
     }
     Ok(program)
+}
+
+pub const CRT_HEADER: usize = 0x40;
+const CHIP_HEADER: usize = 0x10;
+
+/// Checks a cartridge image in the way the firmware does, as a bad one costs a restart.
+/// Whether the firmware supports the type of cartridge, only the firmware knows.
+pub fn check_crt(data: &[u8]) -> Result<()> {
+    let bad = |what: &str| Err(Error::Format(format!("bad CRT file: {what}")));
+    if data.len() < CRT_HEADER
+        || !(data.starts_with(b"C64 CARTRIDGE   ") || data.starts_with(b"C128 CARTRIDGE  "))
+    {
+        return Err(Error::Format("not a CRT file for the C64 or C128".into()));
+    }
+    let mut rest = &data[CRT_HEADER..];
+    if rest.is_empty() {
+        return bad("it has no data");
+    }
+    while !rest.is_empty() {
+        if rest.len() < CHIP_HEADER || !rest.starts_with(b"CHIP") {
+            return bad("a CHIP header is missing");
+        }
+        let packet = u32::from_be_bytes([rest[4], rest[5], rest[6], rest[7]]) as usize;
+        let size = CHIP_HEADER + u16::from_be_bytes([rest[14], rest[15]]) as usize;
+        if packet < size {
+            return bad("a CHIP packet is too short");
+        }
+        if rest.len() < size {
+            return bad("it ends too early");
+        }
+        // The firmware goes by the size of the image, not of the packet.
+        rest = &rest[size..];
+    }
+    Ok(())
 }
 
 /// Header of a P00 file for a name received from the C64.

@@ -19,17 +19,19 @@ interrupts (RSID).
 
 USB is active while the launcher shows, after a program was started with *Load*,
 and in BASIC started with F7 (on Kung Fu Flash 2 only with the REU off). It is
-off while a CRT or a mounted disk image runs.
+off while a CRT or a disk image from the SD card runs. The newest build of firmware v1.55L still
+takes `kff reset` then.
 
 | Command | What it does |
 |---|---|
 | `ports` | List connected cartridges |
-| `run FILE` | Run a PRG or P00, or a program inside a D64, D71, D81 or T64 |
+| `run FILE` | Run a PRG or P00, a program inside a D64, D71, D81 or T64, or a [CRT](#cartridge-images) |
 | `dir IMAGE` | List and check an image |
 | `reset` | Restart the cartridge into its launcher |
 | `monitor` | Two-way serial console (`--hex`, `--petscii`, `--log`, `--duration`) |
 | `term` | Use the C64 as a [terminal](terminal.md) |
 | `serve [DIR]` | Use a folder as a [disk drive](disks.md#a-folder-as-a-disk-drive) |
+| `serve IMAGE...` | Use D64, D71 or D81 images as a [disk drive](disks.md#a-disk-image-as-a-disk-drive), `--run` starts the first program |
 | `debug [FILE]` | [Debug](debugging.md#debugger) a program: memory, registers, breakpoints, screenshots |
 | `test FILE` | Run a [test program](debugging.md#tests-on-the-c64) and report its result |
 | `sid FILE...` | Play [SID files](music.md#sid-files) |
@@ -65,7 +67,22 @@ kff show photo.jpg --vice=/path/to/x64sc     # if it is not in your PATH
 The emulated serial port is slow: a picture takes about 5 to 15 seconds, and a full
 screen of `term` 19. Closing the window ends `kff`.
 
+## Cartridge images
+
+`kff run game.crt` needs a build of Kung Fu Flash firmware v1.55L with CRT over USB. With
+other firmware, `kff` says so and changes nothing; copy the file to the SD card instead.
+Everything else works with both.
+
+It resets the C64 and sends the image. The first 64 KB stay in the RAM of the cartridge, and
+only the rest is written to its flash memory, as with a CRT from the SD card. A large image
+takes some seconds, with a black screen. To go back to the launcher, press the menu button on
+the cartridge. `kff reset` can do it too if the firmware has it; if not, USB is off
+while the CRT runs.
+
+With an SD card, the CRT becomes the last selection, so it starts again at the next power on.
+Without one, what an EasyFlash program saves is lost at reset.
+
 ## What is not possible
 
-The firmware only accepts programs over USB. CRT files cannot be sent, and
-nothing can be written to the SD card.
+The firmware does not take ROM or BIN files over USB, and nothing can be written to
+the SD card.

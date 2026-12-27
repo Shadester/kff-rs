@@ -25,8 +25,8 @@ use clap::{Args, Parser, Subcommand};
 use kff_core::helper::{self, ReadFormat, WriteOptions};
 use kff_core::library::{Item, Library};
 use kff_core::{
-    acid, block_on, formats, grid, launcher, library, link, petscii, serve, sid, Error, Event,
-    Port, Result,
+    acid, block_on, drive, formats, grid, launcher, library, link, petscii, serve, sid, Error,
+    Event, Port, Result,
 };
 use port::Serial;
 use serde_json::{json, Value};
@@ -92,7 +92,7 @@ struct MonitorOptions {
 enum Command {
     /// List connected cartridges
     Ports,
-    /// Load and run a PRG or P00, or a program inside a D64/D71/D81/T64
+    /// Load and run a PRG or P00, a program inside a D64/D71/D81/T64, or a CRT
     Run {
         file: PathBuf,
         /// Program inside an image [default: the first one]
@@ -131,15 +131,23 @@ enum Command {
         #[arg(last = true)]
         command: Vec<String>,
     },
-    /// Use a folder as a disk drive: LOAD and SAVE on the C64 (PRG and P00)
+    /// Use a folder as a disk drive: LOAD and SAVE on the C64 (PRG and P00).
+    /// Or disk images, also for programs that OPEN files
     Serve {
+        /// A folder, or D64, D71 and D81 files
         #[arg(default_value = ".")]
-        dir: PathBuf,
+        files: Vec<PathBuf>,
+        /// Load the first program of the disk image and run it
+        #[arg(long)]
+        run: bool,
+        /// Let the C64 change the disk image: save, delete and rename files
+        #[arg(long)]
+        write: bool,
         /// Device number on the C64
         #[arg(long, default_value_t = 8, value_parser = clap::value_parser!(u8).range(8..=30))]
         device: u8,
         /// The C64 side is already running, for example after a disconnect
-        #[arg(long, conflicts_with_all = ["device", "path"])]
+        #[arg(long, conflicts_with_all = ["device", "path", "run"])]
         no_load: bool,
         #[command(flatten)]
         vice: ViceOption,
@@ -634,17 +642,23 @@ fn test_result<P: Port>(port: &mut P, timeout: Duration, out: &mut dyn Write) ->
 
 /// Opens the cartridge and sends it a program, unless that runs already, or
 /// starts VICE with the one built for it.
-fn start(
+fn start(cli: &Cli, vice: &ViceOption, programs: (&[u8], &[u8]), no_load: bool) -> Result<C64> {
+    start_with(cli, vice, programs, no_load, &[])
+}
+
+/// `start`, with more options for VICE.
+fn start_with(
     cli: &Cli,
     vice: &ViceOption,
     (program, for_vice): (&[u8], &[u8]),
     no_load: bool,
+    options: &[&str],
 ) -> Result<C64> {
     if let Some(path) = &vice.path {
         if cli.port.is_some() {
             return Err(Error::Io("--vice does not use a --port".into()));
         }
-        return Vice::start(path, for_vice).map(C64::Vice);
+        return Vice::start(path, for_vice, options).map(C64::Vice);
     }
     let mut port = Serial::open(&port::find(cli.port.as_deref())?, cli.baud)?;
     if !no_load {
@@ -707,6 +721,128 @@ fn play(
             Err(e) => return port.end(Err(e)),
         }
     }
+}
+
+/// The lines that the user types, without waiting for them.
+fn typed_lines() -> mpsc::Receiver<String> {
+    let (sender, input) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(|l| l.ok()) {
+            if sender.send(line.trim().to_lowercase()).is_err() {
+                break;
+            }
+        }
+    });
+    input
+}
+
+/// Runs `session` until it ends without asking for a reset. It gets whether the C64 side
+/// runs already, and gives whether the user wants a reset.
+fn until_no_reset(
+    cli: &Cli,
+    vice: &ViceOption,
+    mut no_load: bool,
+    mut session: impl FnMut(bool) -> Result<bool>,
+) -> Result<()> {
+    while session(no_load)? {
+        eprintln!("reset");
+        if vice.path.is_none() {
+            drop(open_reset(cli)?);
+        }
+        no_load = false;
+    }
+    Ok(())
+}
+
+/// Disk images as a drive. Return in the terminal changes the disk.
+fn serve_disks(
+    cli: &Cli,
+    vice: &ViceOption,
+    files: &[PathBuf],
+    device: u8,
+    (run, write, no_load): (bool, bool, bool),
+) -> Result<()> {
+    let mut disks = files
+        .iter()
+        .map(|f| drive::Disk::new(file_name(f), read_file(f)?, write))
+        .collect::<Result<Vec<_>>>()?;
+    let names: Vec<String> = disks.iter().map(|d| d.name.clone()).collect();
+    let resident = drive::resident(drive::RESIDENT, device, run);
+    let for_vice = drive::resident(vice::DISK, device, run);
+    let program = if vice.path.is_some() {
+        &for_vice
+    } else {
+        &resident
+    };
+    let input = typed_lines();
+    until_no_reset(cli, vice, no_load, |no_load| {
+        let programs = (&resident[..], &for_vice[..]);
+        let mut port = start_with(cli, vice, programs, no_load, vice::DISK_OPTIONS)?;
+        eprintln!("serving {}; r resets the C64, Ctrl-C ends this", names[0]);
+        if !no_load && !run {
+            eprintln!("on the C64: LOAD\"$\",{device} or LOAD\"NAME\",{device},1");
+        }
+        if names.len() > 1 {
+            eprintln!("Return changes to the next disk, a number to that one:");
+            for (i, name) in names.iter().enumerate() {
+                eprintln!("  {} {name}", i + 1);
+            }
+        }
+        let mut at = 0;
+        let mut reset = false;
+        let inserted = || {
+            for line in input.try_iter() {
+                match line.parse() {
+                    _ if line == "r" => {
+                        reset = true;
+                        return None;
+                    }
+                    Ok(n) if (1..=names.len()).contains(&n) => at = n - 1,
+                    Err(_) if line.is_empty() => at = (at + 1) % names.len(),
+                    _ => {
+                        eprintln!("there is no disk {line}");
+                        continue;
+                    }
+                }
+                eprintln!("disk {}: {}", at + 1, names[at]);
+            }
+            Some(at)
+        };
+        let store = |i: usize, data: &[u8]| write_file(&files[i], data);
+        let mut say = |text: String| eprintln!("{text}");
+        let result = block_on(drive::run(
+            &mut port, program, inserted, &mut disks, store, &mut say,
+        ));
+        port.end(result)?;
+        Ok(reset)
+    })
+}
+
+/// A folder as a drive.
+fn serve_folder(cli: &Cli, vice: &ViceOption, dir: &Path, device: u8, no_load: bool) -> Result<()> {
+    let folder = folder::Dir::open(dir)?;
+    let resident = serve::resident(serve::RESIDENT, device);
+    let for_vice = serve::resident(vice::SERVE, device);
+    let input = typed_lines();
+    until_no_reset(cli, vice, no_load, |no_load| {
+        let mut port = start(cli, vice, (&resident, &for_vice), no_load)?;
+        eprintln!(
+            "serving {}; r resets the C64, Ctrl-C ends this",
+            dir.display()
+        );
+        if !no_load {
+            eprintln!("on the C64: LOAD\"$\",{device} or LOAD\"NAME\",{device}");
+        }
+        let mut reset = false;
+        let goes_on = || {
+            reset |= input.try_iter().any(|line| line == "r");
+            !reset
+        };
+        let mut say = |text: String| eprintln!("{text}");
+        let result = block_on(serve::run(&mut port, &folder, goes_on, &mut say));
+        port.end(result)?;
+        Ok(reset)
+    })
 }
 
 /// Plays until the end, or until a song that needs a new start of the C64.
@@ -824,6 +960,23 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
             watch,
             options,
         } => {
+            if formats::extension(&file_name(file)) == "crt" {
+                if *watch || *stay || entry.is_some() {
+                    return Err(Error::Format(
+                        "--watch, --monitor and --entry do not work with a CRT file, as USB is \
+                         off while it runs"
+                            .into(),
+                    ));
+                }
+                let data = read_file(file)?;
+                formats::check_crt(&data)?; // before the reset
+                let mut port = open_reset(cli)?;
+                block_on(launcher::send_crt(&mut port, &data, timeout, &mut report))?;
+                let name = file_name(file);
+                eprintln!("started {name} ({} bytes)", data.len());
+                let result = json!({"name": name, "bytes": data.len()});
+                return Ok(cli.json.then_some(result));
+            }
             if *watch {
                 run_watched(cli, file, entry.as_deref(), *stay, options, timeout)?;
                 return Ok(None);
@@ -839,6 +992,12 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
             ))?;
             let name = petscii::name_to_string(&program.name);
             eprintln!("started {name} ({} bytes)", program.data.len());
+            if drive::Disk::is_image(&file_name(file)) {
+                eprintln!(
+                    "if it needs more files from the disk: kff serve {} --run",
+                    file.display()
+                );
+            }
             if *stay {
                 Console::new(options)?.run(&mut port, || false)?;
                 return Ok(None);
@@ -906,22 +1065,29 @@ fn run(cli: &Cli) -> Result<Option<Value>> {
             json!({})
         }
         Command::Serve {
-            dir,
+            files,
+            run,
+            write,
             device,
             no_load,
             vice,
         } => {
-            let folder = folder::Dir::open(dir)?;
-            let resident = serve::resident(serve::RESIDENT, *device);
-            let for_vice = serve::resident(vice::SERVE, *device);
-            let mut port = start(cli, vice, (&resident, &for_vice), *no_load)?;
-            eprintln!("serving {}; Ctrl-C ends this", dir.display());
-            if !no_load {
-                eprintln!("on the C64: LOAD\"$\",{device} or LOAD\"NAME\",{device}");
+            if files
+                .iter()
+                .all(|f| drive::Disk::is_image(&file_name(f)) && f.is_file())
+            {
+                serve_disks(cli, vice, files, *device, (*run, *write, *no_load))?;
+                return Ok(None);
             }
-            let mut say = |text: String| eprintln!("{text}");
-            let result = block_on(serve::run(&mut port, &folder, || true, &mut say));
-            port.end(result)?;
+            let [dir] = &files[..] else {
+                return Err(Error::Format(
+                    "serve takes one folder, or only D64, D71 and D81 files".into(),
+                ));
+            };
+            if *run || *write {
+                return Err(Error::Format("--run and --write need a disk image".into()));
+            }
+            serve_folder(cli, vice, dir, *device, *no_load)?;
             json!({})
         }
         Command::Debug {

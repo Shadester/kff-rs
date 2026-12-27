@@ -30,6 +30,8 @@ joystick, or to judge sound and movement.
 | Text that the program sends | `kff run --monitor --duration 10` |
 | Registers, memory, breakpoints, a screenshot | `kff debug` |
 | To let the user try it | `kff reset && kff run game.prg` |
+| The same, for a program that loads more files | `kff serve game.d64 --run` (add `--write` to let it save) |
+| A cartridge image | `kff run game.crt`; `kff` says so if the firmware cannot do it |
 
 Use VICE when speed matters more than real hardware, and the real C64 for timing, SID
 sound, and what an emulator can hide.

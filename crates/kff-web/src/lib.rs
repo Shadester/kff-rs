@@ -2,6 +2,7 @@
 //! object with `read` and `write` methods; everything else is `kff_core`.
 
 use js_sys::{Array, Function, Object, Reflect, Uint8Array};
+use kff_core::drive::{self, Disk};
 use kff_core::grid::Grid;
 use kff_core::helper::{self, ReadFormat, WriteOptions};
 use kff_core::library::Library;
@@ -178,6 +179,12 @@ pub async fn run(
     entry: Option<String>,
     on_event: Function,
 ) -> JsResult<()> {
+    if formats::extension(&file_name) == "crt" {
+        let mut report = reporter(on_event);
+        return launcher::send_crt(&mut WebPort(port), &data, TIMEOUT, &mut report)
+            .await
+            .map_err(fail);
+    }
     let program = formats::load_program(&file_name, &data, entry.as_deref()).map_err(fail)?;
     launcher::send_prg(
         &mut WebPort(port),
@@ -350,6 +357,47 @@ pub async fn serve_folder(
         let mut report = reporter(on_event);
         let mut say = |text: String| report(Event::File(&text));
         serve::run(&mut port, &folder, goes_on, &mut say).await
+    };
+    work.await.map_err(fail)
+}
+
+/// Makes disk images the drive with number 8, and runs the first program if `run` is set.
+/// `inserted()` gives the index of the disk, or nothing to stop. With `write` the C64 can
+/// change the disks, and `changed(index, data)` gets each new image.
+#[wasm_bindgen(js_name = serveDisks)]
+#[allow(clippy::too_many_arguments)] // JavaScript has no better way
+pub async fn serve_disks(
+    port: JsPort,
+    names: Vec<String>,
+    images: Vec<Uint8Array>,
+    run: bool,
+    write: bool,
+    inserted: Function,
+    changed: Function,
+    on_event: Function,
+) -> JsResult<()> {
+    let mut port = WebPort(port);
+    let work = async {
+        let mut disks = names
+            .into_iter()
+            .zip(&images)
+            .map(|(name, data)| Disk::new(name, data.to_vec(), write))
+            .collect::<Result<Vec<_>>>()?;
+        let count = disks.len();
+        let resident = drive::resident(drive::RESIDENT, 8, run);
+        start(&mut port, &resident, false, on_event.clone()).await?;
+        let inserted = || {
+            let at = inserted.call0(&JsValue::NULL).ok()?.as_f64()? as usize;
+            (at < count).then_some(at)
+        };
+        let store = |at: usize, data: &[u8]| {
+            let (at, data) = ((at as u32).into(), Uint8Array::from(data).into());
+            let done = changed.call2(&JsValue::NULL, &at, &data);
+            done.map(|_| ()).map_err(js_error)
+        };
+        let mut report = reporter(on_event);
+        let mut say = |text: String| report(Event::File(&text));
+        drive::run(&mut port, &resident, inserted, &mut disks, store, &mut say).await
     };
     work.await.map_err(fail)
 }

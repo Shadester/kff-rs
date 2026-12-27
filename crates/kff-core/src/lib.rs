@@ -5,6 +5,9 @@
 
 pub mod acid;
 pub mod disk;
+pub mod disk_write;
+pub mod dos;
+pub mod drive;
 pub mod fli;
 pub mod formats;
 pub mod grid;

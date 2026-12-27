@@ -12,9 +12,9 @@ const RESERVED: Range<usize> = 0xcd00..0xd000;
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(5));
 
 // Error numbers of the KERNAL and BASIC.
-const FILE_NOT_FOUND: u8 = 4;
-const MISSING_FILE_NAME: u8 = 8;
-const OUT_OF_MEMORY: u8 = 16;
+pub(crate) const FILE_NOT_FOUND: u8 = 4;
+pub(crate) const MISSING_FILE_NAME: u8 = 8;
+pub(crate) const OUT_OF_MEMORY: u8 = 16;
 const FILE_DATA: u8 = 24;
 
 /// The files that the C64 sees. Names have no path.
@@ -77,7 +77,7 @@ fn trimmed(name: &[u8; 16]) -> &[u8] {
 }
 
 /// Compares like a 1541: `?` is any character, `*` ends the comparison.
-fn matches(pattern: &[u8], name: &[u8]) -> bool {
+pub(crate) fn matches(pattern: &[u8], name: &[u8]) -> bool {
     for (i, &p) in pattern.iter().enumerate() {
         match (p, name.get(i)) {
             (b'*', _) => return true,
@@ -91,7 +91,7 @@ fn matches(pattern: &[u8], name: &[u8]) -> bool {
 
 /// Splits `@0:NAME,P` into whether to replace, and the name. A drive only has
 /// room for 16 characters.
-fn parse_name(name: &[u8]) -> (bool, &[u8]) {
+pub(crate) fn parse_name(name: &[u8]) -> (bool, &[u8]) {
     let (prefix, name) = match name.iter().position(|&b| b == b':') {
         Some(i) => (&name[..i], &name[i + 1..]),
         None => (&name[..0], name),
@@ -115,8 +115,14 @@ fn stored_name(name: &[u8]) -> String {
     format!("{}.prg", petscii::safe_file_name(name))
 }
 
-/// The directory as the BASIC program that `LOAD"$",8` expects.
-fn listing(title: &str, entries: &[Entry]) -> Vec<u8> {
+/// A directory as the BASIC program that `LOAD"$",8` expects. The rows are blocks, name
+/// and type, with a space or `*` in front of the type.
+pub(crate) fn directory(
+    title: &[u8],
+    id: &[u8],
+    rows: impl Iterator<Item = (usize, Vec<u8>, Vec<u8>)>,
+    (last, text): (usize, &[u8]),
+) -> Vec<u8> {
     let mut out = Vec::new();
     let mut line = |number: usize, text: &[u8]| {
         // BASIC corrects the link, which only must not be 0.
@@ -125,23 +131,36 @@ fn listing(title: &str, entries: &[Entry]) -> Vec<u8> {
         out.extend_from_slice(text);
         out.push(0);
     };
-    let title = formats::name_from_file(&format!("{title}.prg"));
-    line(0, &[b"\x12\"", &title[..], b"\" KFF  "].concat());
-    for e in entries {
-        let blocks = e.size.div_ceil(254) as usize;
-        let indent = 4usize.saturating_sub(blocks.to_string().len());
-        let name = trimmed(&e.name);
-        let mut text = vec![b' '; indent];
+    // A 0 would end the line, and a shifted space shows as a space.
+    let clean = |text: &[u8]| -> Vec<u8> {
+        let space = |&b: &u8| if matches!(b, 0 | 0xa0) { b' ' } else { b };
+        text.iter().map(space).collect()
+    };
+    line(
+        0,
+        &[b"\x12\"", &clean(title)[..], b"\" ", &clean(id)].concat(),
+    );
+    for (blocks, name, kind) in rows {
+        let mut text = vec![b' '; 4usize.saturating_sub(blocks.to_string().len())];
         text.push(b'"');
-        text.extend_from_slice(name);
+        text.extend_from_slice(&clean(&name));
         text.push(b'"');
-        text.resize(text.len() + 17 - name.len(), b' ');
-        text.extend_from_slice(b"PRG");
+        text.resize(text.len() + 16usize.saturating_sub(name.len()), b' ');
+        text.extend_from_slice(&kind);
         line(blocks, &text);
     }
-    line(entries.len(), b"FILES.");
+    line(last, text);
     out.extend_from_slice(&[0, 0]);
     out
+}
+
+fn listing(title: &str, entries: &[Entry]) -> Vec<u8> {
+    let title = formats::name_from_file(&format!("{title}.prg"));
+    let rows = entries.iter().map(|e| {
+        let blocks = e.size.div_ceil(254) as usize;
+        (blocks, trimmed(&e.name).to_vec(), b" PRG".to_vec())
+    });
+    directory(&title, b"KFF  ", rows, (entries.len(), b"FILES."))
 }
 
 /// Why a request failed: an error number, and a line for the screen.

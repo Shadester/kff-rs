@@ -44,14 +44,32 @@
     <section>
       <h2>Run, show or play a file</h2>
       <label class="drop" id="drop">
-        <span>Drop a program (PRG, P00), a disk or tape image (D64, D71, D81, T64), a
-          picture or SID files here, or click to choose. A dropped PRG or P00 runs at once.</span>
-        <input type="file" id="file" multiple accept=".m3u,.m3u8,.md5,.prg,.p00,.d64,.d71,.d81,.t64,.sid,.png,.jpg,.jpeg,.koa,.kla,.art,.ocp,.dd,.fli,.ifl,.ifli,.fun,.gun,.nuf,.nufli">
+        <span>Drop a program (PRG, P00), a cartridge (CRT), a disk or tape image (D64, D71, D81, T64), a
+          picture or SID files here, or click to choose. A dropped PRG, P00 or CRT
+          runs at once.</span>
+        <input type="file" id="file" multiple accept=".m3u,.m3u8,.md5,.prg,.p00,.crt,.d64,.d71,.d81,.t64,.sid,.png,.jpg,.jpeg,.koa,.kla,.art,.ocp,.dd,.fli,.ifl,.ifli,.fun,.gun,.nuf,.nufli">
       </label>
       <div id="loaded" hidden>
         <div class="row">
           <strong id="file-name"></strong>
           <button id="run" data-needs="port">Run</button>
+        </div>
+        <div id="disk" hidden>
+          <div class="row">
+            <button id="disk-run" data-needs="port">Run as a disk drive</button>
+            <button id="disk-start" data-needs="port">Only start the drive</button>
+            <button id="disk-stop" hidden>Stop</button>
+            <button id="disk-restart" hidden>Reset and start again</button>
+            <button id="disk-save" hidden>Save changed disk</button>
+          </div>
+          <div class="row">
+            <label>Disk in the drive <select id="disk-select"></select></label>
+            <label><input type="checkbox" id="disk-write"> The C64 may change it</label>
+          </div>
+          <p class="hint">Run sends one program. As a disk drive (number 8), this page also
+            sends the files that the program loads later, so keep it open. Choose all disks
+            of a game at once to change between them. Games with their own fast loader do not
+            work. Changes stay in this page until you save the disk.</p>
         </div>
         <table id="entries"></table>
       </div>
@@ -91,6 +109,9 @@
       <p class="hint">The C64 has to show the cartridge launcher. After a program
         has started, press Reset to menu before sending another. Pictures, SID files
         and the bass line do that themselves after one another.</p>
+      <p class="hint">A CRT needs a build of Kung Fu Flash firmware v1.55L that takes CRT files
+        over USB; with other firmware, copy it to the SD card. If the page disconnects when
+        the CRT starts, press the menu button on the cartridge, then Connect.</p>
     </section>
 
     <details id="serve">

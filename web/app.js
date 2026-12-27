@@ -12,6 +12,7 @@ const HELPER_SHA256 = "521370467c1b6dd31a6cf5845e93c15946eb3593135e8056d6d3f8b6c
 
 let file = null; // { name, data }
 let picture = null;
+let disks = []; // the chosen disk images, as { name, data, changed }
 // With no known length, a playlist moves on after this many seconds.
 const SID_SECONDS = 180;
 let sid = null; // { tunes, names, at, song }
@@ -297,6 +298,11 @@ function applyLengths() {
 
 /** Shows the part of the page for these files. */
 async function choose(sources) {
+  if (!$("disk-stop").hidden) {
+    status("Stop the disk drive before you choose other files", true);
+    return;
+  }
+  if (disks.some((d) => d.changed) && !confirm("Forget the changes to the disk?")) return;
   const all = await Promise.all(Array.from(sources, readFile));
   const lengths = all.find((f) => /\.md5$/i.test(f.name));
   if (lengths) {
@@ -306,7 +312,8 @@ async function choose(sources) {
   const rest = all.filter((f) => f !== lengths);
   if (!rest.length) return;
   const chosen = rest[0];
-  const program = /\.(prg|p00|d64|d71|d81|t64)$/i.test(chosen.name);
+  const program = /\.(prg|p00|crt|d64|d71|d81|t64)$/i.test(chosen.name);
+  const images = rest.filter((f) => isDisk(f.name));
   const tune = rest.some((f) => /\.(sid|m3u8?)$/i.test(f.name));
   if (working && !program) return; // it may be in use
   for (const id of ["loaded", "picture", "sid"]) $(id).hidden = true;
@@ -316,7 +323,8 @@ async function choose(sources) {
     if (tune) {
       openSids(rest);
     } else if (program) {
-      listProgram(chosen);
+      openDisks(images);
+      listProgram(images[0] ?? chosen);
     } else {
       file = chosen;
       convert();
@@ -493,6 +501,65 @@ async function startServe() {
   $("serve-device").disabled = false;
 }
 
+const isDisk = (name) => /\.(d64|d71|d81)$/i.test(name);
+
+function openDisks(images) {
+  disks = images;
+  const select = $("disk-select");
+  select.replaceChildren(...images.map((f, i) => new Option(f.name, i)));
+  select.disabled = images.length < 2;
+  $("disk").hidden = !images.length;
+  $("disk-save").hidden = true;
+}
+
+/** Shows the disk that is in the drive now. */
+function changeDisk() {
+  const disk = disks[Number($("disk-select").value)];
+  listProgram(disk);
+  $("disk-save").hidden = !disk.changed;
+  update();
+}
+
+/** Disk images as drive 8, until Stop. */
+async function startDisks(runs) {
+  const stop = $("disk-stop");
+  const restart = $("disk-restart");
+  let again = false;
+  restart.onclick = () => {
+    again = true;
+    stop.hidden = true;
+  };
+  $("disk-write").disabled = true;
+  do {
+    again = false;
+    await transfer("Disk drive 8", async () => {
+      if (running) await serial.reset();
+      running = "unknown"; // only a reset ends it
+      stop.hidden = restart.hidden = false;
+      const inserted = () => {
+        $("progress").hidden = true;
+        return stop.hidden ? undefined : Number($("disk-select").value);
+      };
+      const changed = (at, data) => {
+        disks[at].data = data;
+        disks[at].changed = true;
+        changeDisk();
+      };
+      await kff.serveDisks(serial, disks.map((d) => d.name), disks.map((d) => d.data), runs,
+        $("disk-write").checked, inserted, changed, onEvent);
+    });
+    stop.hidden = restart.hidden = true;
+  } while (again && serial.port);
+  $("disk-write").disabled = false;
+}
+
+function saveDisk() {
+  const disk = disks[Number($("disk-select").value)];
+  download(disk.name, disk.data);
+  disk.changed = false;
+  $("disk-save").hidden = true;
+}
+
 function listProgram(chosen) {
   file = chosen;
   $("file-name").textContent = file.name;
@@ -553,11 +620,17 @@ function wire() {
     const before = file;
     await choose(e.dataTransfer.files);
     // A single program needs no choice, so it runs at once.
-    if (!file || file === before || !/\.(prg|p00)$/i.test(file.name)) return;
+    if (!file || file === before || !/\.(prg|p00|crt)$/i.test(file.name)) return;
     if (serial.port) run(undefined);
     else status("Connect the cartridge, then press Run");
   });
   $("run").addEventListener("click", () => run(undefined));
+  addEventListener("beforeunload", (e) => disks.some((d) => d.changed) && e.preventDefault());
+  $("disk-run").addEventListener("click", () => startDisks(true));
+  $("disk-start").addEventListener("click", () => startDisks(false));
+  $("disk-stop").addEventListener("click", () => ($("disk-stop").hidden = true));
+  $("disk-select").addEventListener("change", changeDisk);
+  $("disk-save").addEventListener("click", saveDisk);
   $("mode").addEventListener("change", convert);
   $("show").addEventListener("click", () =>
     transfer(`Show ${file.name}`, () => play("show", (again) => picture.show(serial, again, onEvent))));

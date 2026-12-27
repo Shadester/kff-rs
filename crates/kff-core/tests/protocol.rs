@@ -63,6 +63,53 @@ fn launcher_waits_then_sends_in_requested_chunks() {
     assert_eq!(c64.sent, expected);
 }
 
+fn cartridge() -> Vec<u8> {
+    let mut crt = b"C64 CARTRIDGE   \0\0\0\x40\x01\0\0\x20\x01\0".to_vec();
+    crt.resize(0x40, 0);
+    for bank in 0..2 {
+        crt.extend_from_slice(b"CHIP\0\0\x20\x10\0\x02\0");
+        crt.extend_from_slice(&[bank, 0x80, 0, 0x20, 0]);
+        crt.resize(crt.len() + 0x2000, bank);
+    }
+    crt
+}
+
+#[test]
+fn sends_a_cartridge() {
+    let crt = cartridge();
+    let mut c64 = Fake::new(b"CCC");
+    run(launcher::send_crt(&mut c64, &crt, T, &mut quiet())).unwrap();
+    let mut expected = b"EFSTART:CRT\0".to_vec();
+    expected.extend_from_slice(&(crt.len() as u32).to_le_bytes());
+    expected.extend_from_slice(&crt);
+    assert_eq!(c64.sent, expected);
+}
+
+#[test]
+fn cartridge_failures() {
+    let send = |replies: &[u8], crt: &[u8]| {
+        let mut c64 = Fake::new(replies);
+        let result = run(launcher::send_crt(&mut c64, crt, T, &mut quiet()));
+        (result.unwrap_err(), c64.sent.len())
+    };
+    let crt = cartridge();
+    // Firmware without CRT over USB: it gets the command and nothing more.
+    let (error, sent) = send(b"ETYP\0", &crt);
+    assert!(error.to_string().contains("1.55L"));
+    assert_eq!(sent, 12);
+    assert!(matches!(send(b"", &crt), (Error::Timeout(_), 12)));
+    assert!(matches!(send(b"junk!", &crt), (Error::Protocol(_), 12)));
+    // An unsupported type: only the size and the header were sent.
+    let (error, sent) = send(b"CE", &crt);
+    assert!(error.to_string().contains("(32)"));
+    assert_eq!(sent, 12 + 4 + 64);
+    assert!(matches!(send(b"CCE", &crt), (Error::Protocol(_), _)));
+    // Bad files are not sent at all.
+    for bad in [&crt[..0x40], &crt[..crt.len() - 1], &crt[..0x48], b"PRG"] {
+        assert!(matches!(send(b"CCC", bad), (Error::Format(_), 0)));
+    }
+}
+
 #[test]
 fn launcher_failures() {
     let send = |replies: &[u8]| {

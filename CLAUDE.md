@@ -110,6 +110,10 @@ command <-> pty <-> vt100 crate -> render() -> diff() -> USB -> term.s pokes mem
   the resident part, which `serve::resident()` changes. `Folder` is the files: a real
   folder in `folder.rs`, a directory handle of the browser in `web/app.js`. Host messages have at
   most 40 characters.
+- `serve` with disk images is `disk.s`, which only catches KERNAL calls in the 256 bytes of cartridge
+  RAM at `$df00`, and runs pieces of code that `drive.rs` sends (at most 36 bytes, 27 in VICE).
+  `dos.rs` is the drive, `disk_write.rs` changes images. `disk-vice.prg` runs from a GEORAM at `$de00`,
+  with the 6551 at `$df00`. ISAVE has the end address in `$ae`, not in X and Y.
 - `debug.s` only stops the program and copies memory; registers are memory at
   `$CE03`. Breakpoints and steps are in `debug.rs`: a BRK is in memory only while
   the program runs, and a step is a BRK at the next instruction. `disasm.rs` has the

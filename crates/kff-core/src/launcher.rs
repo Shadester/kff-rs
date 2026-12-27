@@ -1,6 +1,6 @@
 //! Protocol of the launcher built into the cartridge (EasyFlash 3 style).
 
-use crate::formats::Program;
+use crate::formats::{self, Program};
 use crate::{Error, Event, Port, Report, Result};
 use std::time::Duration;
 
@@ -10,6 +10,73 @@ const BYTE_CYCLES: usize = 41;
 
 const NOT_ANSWERING: &str = "no reply from the launcher. USB is only active while the launcher \
      shows on the C64 (or after `Load`/F7); try `kff reset`";
+
+/// Erasing a part of the flash memory takes some seconds, and no data moves meanwhile.
+const ERASE: Duration = Duration::from_secs(15);
+
+const NO_CRT: &str = "this firmware does not take CRT files over USB; it needs a newer \
+     build of Kung Fu Flash v1.55L. Copy the file to the SD card instead";
+
+/// Sends a cartridge image, which the firmware starts. It keeps the first 64 KB in RAM and
+/// writes the rest to its flash memory. After this the USB port is off. Firmware that cannot do it passes the command on to the
+/// launcher, which answers `ETYP`.
+pub async fn send_crt<P: Port>(
+    port: &mut P,
+    data: &[u8],
+    timeout: Duration,
+    report: &mut Report<'_>,
+) -> Result<()> {
+    formats::check_crt(data)?;
+    let start = Some(timeout);
+    let timeout = Some(timeout.max(ERASE));
+    // One write, as the firmware expects the command in one USB packet.
+    port.write_all(b"EFSTART:CRT\0", start).await?;
+    match port.read_byte(start, "reply").await {
+        Ok(b'C') => {}
+        Ok(b'E') => {
+            let mut rest = [0; 4];
+            port.read_exact(&mut rest, start, "reply").await?;
+            return Err(Error::Protocol(match &rest {
+                b"TYP\0" => NO_CRT.into(),
+                _ => "unexpected launcher reply".into(),
+            }));
+        }
+        Ok(b) => {
+            return Err(Error::Protocol(format!(
+                "unexpected launcher reply {b:#04x}"
+            )))
+        }
+        Err(Error::Timeout(_)) => return Err(Error::Timeout(NOT_ANSWERING.into())),
+        Err(e) => return Err(e),
+    }
+
+    let (header, chips) = data.split_at(formats::CRT_HEADER);
+    let mut first = (data.len() as u32).to_le_bytes().to_vec();
+    first.extend_from_slice(header);
+    port.write_all(&first, timeout).await?;
+    if port.read_byte(timeout, "reply").await? != b'C' {
+        return Err(Error::Protocol(format!(
+            "the firmware does not support this type of cartridge ({})",
+            u16::from_be_bytes([header[0x16], header[0x17]])
+        )));
+    }
+
+    let mut done = header.len();
+    for part in chips.chunks(4096) {
+        port.write_all(part, timeout).await?;
+        done += part.len();
+        report(Event::Progress {
+            done,
+            total: data.len(),
+        });
+    }
+    if port.read_byte(timeout, "result").await? != b'C' {
+        return Err(Error::Protocol(
+            "the cartridge could not use this CRT file".into(),
+        ));
+    }
+    Ok(())
+}
 
 /// Sends a program to the launcher, which loads and runs it.
 pub async fn send_prg<P: Port>(

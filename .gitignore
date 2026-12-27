@@ -15,3 +15,5 @@
 !crates/kff-cli/c64/midi-vice.prg
 !crates/kff-cli/c64/serve-vice.prg
 !crates/kff-cli/c64/debug-vice.prg
+!crates/kff-cli/c64/disk.prg
+!crates/kff-cli/c64/disk-vice.prg

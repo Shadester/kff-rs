@@ -4,15 +4,18 @@
 
 Open <https://www.shinynewthings.net/kff-rs/>.
 
-Choose a program, a disk or tape image, a [picture](pictures.md) or a
+Choose a program, a [cartridge image](commands.md#cartridge-images), a disk or tape image, a [picture](pictures.md) or a
 [SID file](music.md#sid-files), and the page shows what it can do with it. Pictures have a
-preview, except NUFLI. A PRG or P00 that you drop on the page runs at once, when the
-cartridge is connected.
+preview, except NUFLI. A PRG, P00 or CRT that you drop on the page runs at once,
+when the cartridge is connected.
 
 Choose several SID files at once for a playlist, with an `.m3u` file to set their order,
 or else they play by name. Add
 [`Songlengths.md5`](music.md#sid-files) to play each song for its length. The [bass line](music.md#acid-bass-line) has its steps and knobs on
 the page, and the keys on the C64 work too. Your patterns stay in the browser.
+A D64, D71 or D81 can be a [disk drive](disks.md#a-disk-image-as-a-disk-drive) too, for programs that load more
+files. Choose all disks of a game at once to change between them. What the C64 saves stays in
+the page until you press *Save changed disk*.
 A folder can be a [disk drive](disks.md#a-folder-as-a-disk-drive) of the C64, in browsers
 that can open folders.
 `term`, `debug`, `test FILE` and `midi` are only in `kff`.

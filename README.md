@@ -36,11 +36,14 @@ back and forth:
 
 ```sh
 kff run disk.d64 --entry GAME   # one program from a disk image
+kff run game.crt                # a cartridge image, with firmware that can do it
+kff serve game.d64 --run        # a disk image as a drive, for games that load more
 kff run build.prg --watch       # again each time you build it
 kff reset                       # back to the launcher
 ```
 
-It takes PRG and P00 files, and programs inside D64, D71, D81 and T64 images. Writing
+It takes PRG and P00 files, programs inside D64, D71, D81 and T64 images, and
+[CRT files](docs/commands.md#cartridge-images). Writing
 your own? There is a [debugger](docs/debugging.md) with breakpoints and screenshots, and
 a way to run tests on the C64. A [skill](docs/debugging.md#with-claude-code) lets Claude
 Code do that for you.
@@ -66,6 +69,7 @@ Print a cardboard overlay that shows the keys, in
 | `kff midi` | Make the C64 a [synthesizer](docs/music.md#synthesizer), or play MIDI files |
 | `kff show photo.jpg` | Show [pictures](docs/pictures.md): photos, Koala, FLI, NUFLI and more |
 | `kff serve ~/c64` | Use a folder as a [disk drive](docs/disks.md#a-folder-as-a-disk-drive) of the C64 |
+| `kff serve game.d64 --run` | Use [disk images](docs/disks.md#a-disk-image-as-a-disk-drive) as the drive |
 | `kff write-disk`, `tap-read`, ... | Copy [floppies, tapes and files](docs/disks.md#floppies-tapes-and-files) |
 
 | Pictures | Acid bass line | SID player |

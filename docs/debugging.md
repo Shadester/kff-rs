@@ -37,7 +37,8 @@ kff run debug.prg --watch --monitor --petscii
 
 It resets the C64 first, and again each time the file changes. After an error it
 waits for the next change. `--duration` limits the whole session. USB must be
-active, so it cannot restart a C64 that runs a CRT or a mounted disk image.
+active, so with most firmware it cannot restart a C64 that runs a CRT or a disk image from
+the SD card.
 
 ## Debugger
 

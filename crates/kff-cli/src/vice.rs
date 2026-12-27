@@ -17,6 +17,9 @@ pub const TERM: &[u8] = include_bytes!("../c64/term-vice.prg");
 pub const MIDI: &[u8] = include_bytes!("../c64/midi-vice.prg");
 pub const DEBUG: &[u8] = include_bytes!("../c64/debug-vice.prg");
 pub const SERVE: &[u8] = include_bytes!("../c64/serve-vice.prg");
+/// From the RAM of a GEORAM, which takes the usual place of the 6551.
+pub const DISK: &[u8] = include_bytes!("../c64/disk-vice.prg");
+pub const DISK_OPTIONS: &[&str] = &["-acia1base", "0xDF00", "-georam"];
 pub const SID: &[u8] = include_bytes!("../c64/sid-vice.prg");
 /// How long VICE may take to start and connect.
 const START: Duration = Duration::from_secs(30);
@@ -62,7 +65,7 @@ fn store(program: &[u8]) -> std::io::Result<TempFile> {
 
 impl Vice {
     /// Starts VICE with a program and waits until it connects.
-    pub fn start(vice: &Path, program: &[u8]) -> Result<Self> {
+    pub fn start(vice: &Path, program: &[u8], options: &[&str]) -> Result<Self> {
         let file = store(program).map_err(io_error)?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(io_error)?;
         listener.set_nonblocking(true).map_err(io_error)?;
@@ -74,6 +77,7 @@ impl Vice {
             .args(["-acia1", "-acia1base", "0xDE00", "-acia1irq", "0"])
             .args(["-acia1mode", "0", "-myaciadev", "0"])
             .args(["-rsdev1", &address.to_string(), "-rsdev1baud", "19200"])
+            .args(options)
             .args(["-autostartprgmode", "1", "-autostart"])
             .arg(&file.0)
             .stdin(Stdio::null())
