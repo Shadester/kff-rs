@@ -255,6 +255,81 @@ pub fn check_crt(data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// What the firmware needs to know to leave its flash memory as it is.
+pub struct CrtFlash {
+    /// Number of 16 KB banks in the cartridge.
+    pub banks: u8,
+    /// CRC of the banks from 4 and up, as the firmware calculates it.
+    pub crc: u32,
+    /// The CRT file with only the banks that the firmware keeps in RAM.
+    pub ram_only: Vec<u8>,
+}
+
+/// Works out what the firmware writes to flash memory for a CRT file that passed `check_crt()`.
+/// This follows `crt_get_offset()` and `crt_program_file()` in its `loader.c`. `None` if nothing
+/// goes to flash memory, or if the result is not certain.
+pub fn crt_flash(data: &[u8]) -> Option<CrtFlash> {
+    const BANK: usize = 0x4000;
+    const RAM_BANKS: usize = 4;
+    const MAX_BANKS: usize = 64;
+    let be16 = |d: &[u8], i: usize| u16::from_be_bytes([d[i], d[i + 1]]) as usize;
+
+    let c128 = data.starts_with(b"C128");
+    // Fun Play and Magic Desk
+    let rom_low_only = !c128 && matches!(be16(data, 0x16), 7 | 19);
+    let mut flash = vec![0xff; MAX_BANKS * BANK];
+    let mut ram_only = data[..CRT_HEADER].to_vec();
+    let mut banks = 0;
+    let mut rest = &data[CRT_HEADER..];
+    while !rest.is_empty() {
+        let (chip, next) = rest.split_at(CHIP_HEADER + be16(rest, 14));
+        rest = next;
+        let image = &chip[CHIP_HEADER..];
+        let bank = be16(chip, 10);
+        let (bank, start) = match (be16(chip, 12), image.len()) {
+            (0x8000, ..=0x2000) if rom_low_only => (bank / 2, bank % 2 * 0x2000),
+            (0x8000, ..=0x4000) if c128 => (bank * 2, 0),
+            (0x8000, ..=0x4000) => (bank, 0),
+            (0xa000 | 0xe000, ..=0x2000) | (0xf000, ..=0x1000) => (bank, 0x2000),
+            (0xc000, ..=0x4000) => (bank * 2 + 1, 0),
+            _ => return None,
+        };
+        if bank >= MAX_BANKS {
+            continue; // the firmware has no room for it
+        }
+        banks = banks.max(bank + 1);
+        if bank < RAM_BANKS {
+            ram_only.extend_from_slice(chip);
+            continue;
+        }
+        if image.len() % 4 != 0 {
+            return None; // the firmware writes whole words
+        }
+        // Writing can only clear bits.
+        for (to, from) in flash[bank * BANK + start..].iter_mut().zip(image) {
+            *to &= from;
+        }
+    }
+    if banks <= RAM_BANKS || ram_only.len() == CRT_HEADER {
+        return None;
+    }
+    Some(CrtFlash {
+        banks: banks as u8,
+        crc: stm32_crc(&flash[RAM_BANKS * BANK..banks * BANK]),
+        ram_only,
+    })
+}
+
+/// The CRC unit of the STM32F4: CRC-32 without reflection, over little endian words.
+fn stm32_crc(data: &[u8]) -> u32 {
+    data.as_chunks::<4>().0.iter().fold(!0, |crc, w| {
+        let word = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        (0..32).fold(crc ^ word, |crc, _| {
+            (crc << 1) ^ if crc >> 31 == 1 { 0x04c1_1db7 } else { 0 }
+        })
+    })
+}
+
 /// Header of a P00 file for a name received from the C64.
 pub fn p00_header(name: &[u8]) -> [u8; P00_HEADER] {
     let mut header = [0; P00_HEADER];
@@ -301,4 +376,63 @@ pub fn build_tap(raw: &[u8]) -> Vec<u8> {
     tap.extend_from_slice(&(body.len() as u32).to_le_bytes());
     tap.extend_from_slice(&body);
     tap
+}
+
+#[cfg(test)]
+mod crt_tests {
+    use super::*;
+
+    fn crt(kind: u8, chips: &[(u8, u16, usize, u8)]) -> Vec<u8> {
+        let mut crt = b"C64 CARTRIDGE   \0\0\0\x40\x01\0\0".to_vec();
+        crt.push(kind);
+        crt.resize(CRT_HEADER, 0);
+        for &(bank, address, size, fill) in chips {
+            crt.extend_from_slice(b"CHIP");
+            crt.extend_from_slice(&((size + CHIP_HEADER) as u32).to_be_bytes());
+            crt.extend_from_slice(&[0, 2, 0, bank]);
+            crt.extend_from_slice(&address.to_be_bytes());
+            crt.extend_from_slice(&(size as u16).to_be_bytes());
+            crt.resize(crt.len() + size, fill);
+        }
+        check_crt(&crt).unwrap();
+        crt
+    }
+
+    #[test]
+    fn crc_is_the_one_of_the_stm32() {
+        // CRC-32/MPEG-2 of "12345678", which the unit gets as big endian words.
+        assert_eq!(stm32_crc(b"43218765"), mpeg2(b"12345678"));
+        // The value that ST documents for one word.
+        assert_eq!(stm32_crc(&0x1234_5678u32.to_le_bytes()), 0xdf8a_8a2b);
+    }
+
+    fn mpeg2(data: &[u8]) -> u32 {
+        data.iter().fold(!0, |crc, &b| {
+            (0..8).fold(crc ^ (b as u32) << 24, |crc, _| {
+                (crc << 1) ^ if crc >> 31 == 1 { 0x04c1_1db7 } else { 0 }
+            })
+        })
+    }
+
+    #[test]
+    fn flash_part_of_a_cartridge() {
+        // Gaps are erased, and bank 0 stays in RAM.
+        let ram = (0, 0x8000, 0x2000, 1);
+        let flash = crt_flash(&crt(32, &[ram, (5, 0xa000, 0x2000, 2)])).unwrap();
+        let mut image = vec![0xff; 0x8000];
+        image[0x6000..].fill(2);
+        assert_eq!((flash.banks, flash.crc), (6, stm32_crc(&image)));
+        assert_eq!(flash.ram_only, crt(32, &[ram]));
+
+        // Magic Desk has two of its 8 KB banks in each bank.
+        let flash = crt_flash(&crt(19, &[ram, (9, 0x8000, 0x2000, 3)])).unwrap();
+        let mut image = vec![0xff; 0x4000];
+        image[0x2000..].fill(3);
+        assert_eq!((flash.banks, flash.crc), (5, stm32_crc(&image)));
+
+        // Nothing in flash, nothing in RAM, and an address the firmware rejects.
+        assert!(crt_flash(&crt(32, &[ram, (3, 0x8000, 0x2000, 1)])).is_none());
+        assert!(crt_flash(&crt(32, &[(4, 0x8000, 0x2000, 1)])).is_none());
+        assert!(crt_flash(&crt(32, &[ram, (4, 0x9000, 0x1000, 1)])).is_none());
+    }
 }

@@ -75,7 +75,8 @@ Everything else works with both.
 
 It resets the C64 and sends the image. The first 64 KB stay in the RAM of the cartridge, and
 only the rest is written to its flash memory, as with a CRT from the SD card. A large image
-takes some seconds, with a black screen. To go back to the launcher, press the menu button on
+takes some seconds, with a black screen. If the flash memory already has the same data, newer
+builds of the firmware do not write it again, and `kff` sends only the first 64 KB. To go back to the launcher, press the menu button on
 the cartridge. `kff reset` can do it too if the firmware has it; if not, USB is off
 while the CRT runs.
 

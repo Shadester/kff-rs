@@ -18,8 +18,9 @@ const NO_CRT: &str = "this firmware does not take CRT files over USB; it needs a
      build of Kung Fu Flash v1.55L. Copy the file to the SD card instead";
 
 /// Sends a cartridge image, which the firmware starts. It keeps the first 64 KB in RAM and
-/// writes the rest to its flash memory. After this the USB port is off. Firmware that cannot do it passes the command on to the
-/// launcher, which answers `ETYP`.
+/// writes the rest to its flash memory, unless that has the same data already. After this the
+/// USB port is off. Firmware that cannot do it passes the command on to the launcher, which
+/// answers `ETYP`.
 pub async fn send_crt<P: Port>(
     port: &mut P,
     data: &[u8],
@@ -50,11 +51,22 @@ pub async fn send_crt<P: Port>(
         Err(e) => return Err(e),
     }
 
+    // The reserved bytes tell the firmware what its flash memory must have. If it has that, it
+    // answers `S` and takes a file without that part. Older firmware ignores these bytes.
+    let flash = formats::crt_flash(data);
+    let mut reserved = [0; 5];
+    if let Some(flash) = &flash {
+        reserved[0] = flash.banks;
+        reserved[1..].copy_from_slice(&flash.crc.to_le_bytes());
+    }
+    let mut data = data;
+    let mut reply = send_crt_header(port, data, reserved, timeout).await?;
+    if let (b'S', Some(flash)) = (reply, &flash) {
+        data = &flash.ram_only;
+        reply = send_crt_header(port, data, [0; 5], timeout).await?;
+    }
     let (header, chips) = data.split_at(formats::CRT_HEADER);
-    let mut first = (data.len() as u32).to_le_bytes().to_vec();
-    first.extend_from_slice(header);
-    port.write_all(&first, timeout).await?;
-    if port.read_byte(timeout, "reply").await? != b'C' {
+    if reply != b'C' {
         return Err(Error::Protocol(format!(
             "the firmware does not support this type of cartridge ({})",
             u16::from_be_bytes([header[0x16], header[0x17]])
@@ -76,6 +88,20 @@ pub async fn send_crt<P: Port>(
         ));
     }
     Ok(())
+}
+
+/// Sends the size and the header of a CRT file, and returns the answer.
+async fn send_crt_header<P: Port>(
+    port: &mut P,
+    data: &[u8],
+    reserved: [u8; 5],
+    timeout: Option<Duration>,
+) -> Result<u8> {
+    let mut first = (data.len() as u32).to_le_bytes().to_vec();
+    first.extend_from_slice(&data[..formats::CRT_HEADER]);
+    first[4 + 0x1b..4 + 0x20].copy_from_slice(&reserved);
+    port.write_all(&first, timeout).await?;
+    port.read_byte(timeout, "reply").await
 }
 
 /// Sends a program to the launcher, which loads and runs it.

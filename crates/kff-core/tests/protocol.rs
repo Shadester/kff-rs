@@ -86,6 +86,35 @@ fn sends_a_cartridge() {
 }
 
 #[test]
+fn leaves_flash_memory_that_matches() {
+    let small = cartridge();
+    let mut crt = small.clone();
+    crt.extend_from_slice(b"CHIP\0\0\x20\x10\0\x02\0\x04\x80\0\x20\0");
+    crt.resize(crt.len() + 0x2000, 4);
+    let flash = formats::crt_flash(&crt).unwrap();
+    let mut header = crt[..0x40].to_vec();
+    header[0x1b] = 5;
+    header[0x1c..0x20].copy_from_slice(&flash.crc.to_le_bytes());
+
+    let mut expected = b"EFSTART:CRT\0".to_vec();
+    expected.extend_from_slice(&(crt.len() as u32).to_le_bytes());
+    expected.extend_from_slice(&header);
+    let start = expected.clone();
+
+    // It matches: only the banks for RAM follow, as a file of their own.
+    let mut c64 = Fake::new(b"CSCC");
+    run(launcher::send_crt(&mut c64, &crt, T, &mut quiet())).unwrap();
+    expected.extend_from_slice(&(small.len() as u32).to_le_bytes());
+    expected.extend_from_slice(&small);
+    assert_eq!(c64.sent, expected);
+
+    // It does not match, or the firmware is older: all of the file follows.
+    let mut c64 = Fake::new(b"CCC");
+    run(launcher::send_crt(&mut c64, &crt, T, &mut quiet())).unwrap();
+    assert_eq!(c64.sent, [&start[..], &crt[0x40..]].concat());
+}
+
+#[test]
 fn cartridge_failures() {
     let send = |replies: &[u8], crt: &[u8]| {
         let mut c64 = Fake::new(replies);
