@@ -8,6 +8,10 @@ Choose a program, a [cartridge image](commands.md#cartridge-images), a disk or t
 [SID file](music.md#sid-files), and the page shows what it can do with it. Pictures have a
 preview, except NUFLI. A PRG, P00 or CRT that you drop on the page runs at once,
 when the cartridge is connected.
+If the page disconnects when a CRT starts, press the menu button on the cartridge, then *Connect*.
+
+The C64 has to show the cartridge launcher. After a program has started, press *Reset to menu*
+before you send another. Pictures, SID files and the bass line do that themselves after one another.
 
 Choose several SID files at once for a playlist, with an `.m3u` file to set their order,
 or else they play by name. Add
@@ -17,7 +21,8 @@ A D64, D71 or D81 can be a [disk drive](disks.md#a-disk-image-as-a-disk-drive) t
 files. Choose all disks of a game at once to change between them. What the C64 saves stays in
 the page until you press *Save changed disk*.
 A folder can be a [disk drive](disks.md#a-folder-as-a-disk-drive) of the C64, in browsers
-that can open folders.
+that can open folders. In Brave, turn on `brave://flags/#file-system-access-api`.
+
 `term`, `debug`, `test FILE` and `midi` are only in `kff`.
 
 It uses [Web Serial](https://developer.mozilla.org/docs/Web/API/Web_Serial_API):

@@ -37,16 +37,13 @@
     </header>
 
     <p id="unsupported" class="warning" hidden>
-      This browser has no Web Serial support, so it cannot talk to the cartridge.
-      Use Chrome, Edge or Opera on a computer. You can still browse disk images.
+      This browser cannot reach the cartridge. Use Chrome, Edge or Opera on a computer.
     </p>
 
     <section>
       <h2>Run, show or play a file</h2>
       <label class="drop" id="drop">
-        <span>Drop a program (PRG, P00), a cartridge (CRT), a disk or tape image (D64, D71, D81, T64), a
-          picture or SID files here, or click to choose. A dropped PRG, P00 or CRT
-          runs at once.</span>
+        <span>Drop a program, cartridge, disk, picture or SID file here, or click to choose</span>
         <input type="file" id="file" multiple accept=".m3u,.m3u8,.md5,.prg,.p00,.crt,.d64,.d71,.d81,.t64,.sid,.png,.jpg,.jpeg,.koa,.kla,.art,.ocp,.dd,.fli,.ifl,.ifli,.fun,.gun,.nuf,.nufli">
       </label>
       <div id="loaded" hidden>
@@ -66,10 +63,7 @@
             <label>Disk in the drive <select id="disk-select"></select></label>
             <label><input type="checkbox" id="disk-write"> The C64 may change it</label>
           </div>
-          <p class="hint">Run sends one program. As a disk drive (number 8), this page also
-            sends the files that the program loads later, so keep it open. Choose all disks
-            of a game at once to change between them. Games with their own fast loader do not
-            work. Changes stay in this page until you save the disk.</p>
+          <p class="hint">For games that load more from disk. Keep this page open.</p>
         </div>
         <table id="entries"></table>
       </div>
@@ -86,8 +80,7 @@
           </label>
         </div>
         <canvas id="preview" width="320" height="200" role="img" aria-label="Preview"></canvas>
-        <p id="no-preview" class="hint" hidden>Only the C64 can draw a NUFLI picture, so
-          there is no preview.</p>
+        <p id="no-preview" class="hint" hidden>No preview for NUFLI pictures.</p>
       </div>
       <div id="sid" hidden>
         <strong id="sid-title"></strong>
@@ -103,15 +96,9 @@
           <button id="sid-previous-file" data-needs="port">Previous tune</button>
           <button id="sid-next-file" data-needs="port">Next tune</button>
         </div>
-        <p class="hint">To play each song as long as it is, also choose
-          <code>Songlengths.md5</code> from the High Voltage SID Collection above.</p>
+        <p class="hint">Add <code>Songlengths.md5</code> to play each song for its full length.</p>
       </div>
-      <p class="hint">The C64 has to show the cartridge launcher. After a program
-        has started, press Reset to menu before sending another. Pictures, SID files
-        and the bass line do that themselves after one another.</p>
-      <p class="hint">A CRT needs a build of Kung Fu Flash firmware v1.55L that takes CRT files
-        over USB; with other firmware, copy it to the SD card. If the page disconnects when
-        the CRT starts, press the menu button on the cartridge, then Connect.</p>
+      <p class="hint">Something running already? Press Reset to menu first.</p>
     </section>
 
     <details id="serve">
@@ -125,11 +112,8 @@
           </select>
         </label>
       </div>
-      <p id="serve-help">The C64 then shows BASIC. <code>LOAD"$",<span class="device">8</span></code> lists
-        the PRG and P00 files in the folder, and <code>LOAD</code> and <code>SAVE</code> use it.
-        <code>SAVE"@:NAME",<span class="device">8</span></code> replaces a file.</p>
-      <p id="serve-unsupported" class="warning" hidden>This browser cannot open folders. Use Chrome or
-        Edge. In Brave, turn on <code>brave://flags/#file-system-access-api</code>.</p>
+      <p id="serve-help" class="hint"><code>LOAD"$",<span class="device">8</span></code> on the C64 lists the folder.</p>
+      <p id="serve-unsupported" class="warning" hidden>This browser cannot open folders. Use Chrome or Edge.</p>
     </details>
 
     <details id="acid">
@@ -145,8 +129,6 @@
         <div class="names" aria-hidden="true"><span>Step</span><span>Note</span><span>Accent</span><span>Slide</span></div>
       </div>
       <div class="knobs" id="acid-knobs"></div>
-      <p class="hint">Change it here or on the C64 while it plays. Your own patterns
-        stay in this browser.</p>
     </details>
 
     <details id="monitor">
@@ -171,11 +153,9 @@
 
     <details>
       <summary>Disk and tape tools</summary>
-      <p class="hint">These need the <code>ef3usb.prg</code> helper running on the
-        C64. The button downloads it from the
+      <p class="hint">Start the helper first. It comes from the
         <a href="https://codeberg.org/KimJorgensen/KungFuFlash/src/branch/master/3rd_party/ef3utils"
-           rel="noreferrer">Kung Fu Flash repository</a> and sends it. The C64 has
-        to show the cartridge launcher.</p>
+           rel="noreferrer">Kung Fu Flash repository</a>.</p>
       <div class="row">
         <button id="start-helper" data-needs="port">Start ef3usb helper</button>
         <label>or your own copy <input type="file" id="helper" accept=".prg" data-needs="port"></label>
@@ -219,7 +199,8 @@
 
     <footer>
       <p>Files stay on your computer.
-        <a href="https://github.com/Shadester/kff-rs" rel="noreferrer">Source and command line tool</a></p>
+        <a href="https://github.com/Shadester/kff-rs/blob/main/docs/web.md" rel="noreferrer">Help</a>
+        <a href="https://github.com/Shadester/kff-rs" rel="noreferrer">Source</a></p>
     </footer>
   </main>
   <script type="module" src="app.js"></script>
