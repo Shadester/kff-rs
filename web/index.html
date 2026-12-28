@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://codeberg.org">
+        content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://codeberg.org https://kff-relay.shinynewthings.net">
   <title>kff-rs: Kung Fu Flash over USB</title>
   <meta name="description" content="Run programs, show pictures and play SID files on a real Commodore 64 over USB, straight from your browser.">
   <link rel="canonical" href="https://www.shinynewthings.net/kff-rs/">
@@ -43,9 +43,10 @@
     <section>
       <h2>Run, show or play a file</h2>
       <label class="drop" id="drop">
-        <span>Drop a program, cartridge, disk, picture or SID file here, or click to choose</span>
-        <input type="file" id="file" multiple accept=".m3u,.m3u8,.md5,.prg,.p00,.crt,.d64,.d71,.d81,.t64,.sid,.png,.jpg,.jpeg,.koa,.kla,.art,.ocp,.dd,.fli,.ifl,.ifli,.fun,.gun,.nuf,.nufli">
+        <span>Drop a program, cartridge, disk, ZIP, picture or SID file here, or click to choose</span>
+        <input type="file" id="file" multiple accept=".zip,.m3u,.m3u8,.md5,.prg,.p00,.crt,.d64,.d71,.d81,.t64,.sid,.png,.jpg,.jpeg,.koa,.kla,.art,.ocp,.dd,.fli,.ifl,.ifli,.fun,.gun,.nuf,.nufli">
       </label>
+      <p id="from" class="hint" hidden>From <a id="source" rel="noreferrer noopener" target="_blank"></a></p>
       <div id="loaded" hidden>
         <div class="row">
           <strong id="file-name"></strong>

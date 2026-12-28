@@ -1,8 +1,11 @@
 import init, * as kff from "./pkg/kff_web.js";
-import { Serial } from "./serial.js";
+import { FILTER, Serial } from "./serial.js";
+import { unzip } from "./zip.js";
 
 const $ = (id) => document.getElementById(id);
 const LOG_LIMIT = 1 << 20;
+// Gets the files of links, see relay/worker.js.
+const RELAY = "https://kff-relay.shinynewthings.net/";
 // The helper is downloaded from upstream, not shipped here. The pinned commit
 // and hash make sure that the C64 only ever gets this exact file.
 const HELPER_URL =
@@ -296,6 +299,42 @@ function applyLengths() {
   status(`Song lengths: ${found} of ${sid.tunes.count} files found`);
 }
 
+/** The file types that the page knows. */
+const known = (name) => $("file").accept.split(",").some((type) => name.toLowerCase().endsWith(type));
+
+/** The contents of ZIP files, in their place. */
+async function unpack(files) {
+  const out = [];
+  for (const f of files) {
+    if (!/\.zip$/i.test(f.name)) {
+      out.push(f);
+      continue;
+    }
+    const inside = await unzip(f.data, (name) => known(name) && !/\.zip$/i.test(name));
+    if (!inside.length) throw new Error(`${f.name} has no file for the C64`);
+    out.push(...inside);
+  }
+  return out;
+}
+
+/** A ZIP file with several things in it: pick one. */
+function listZip(title, files) {
+  file = null;
+  $("file-name").textContent = title;
+  const table = $("entries");
+  table.replaceChildren();
+  for (const f of files) {
+    const row = table.insertRow();
+    row.insertCell().textContent = f.name;
+    const button = document.createElement("button");
+    button.textContent = "Choose";
+    button.addEventListener("click", () => show([f], f.name));
+    row.insertCell().append(button);
+  }
+  $("run").hidden = $("disk").hidden = true;
+  $("loaded").hidden = false;
+}
+
 /** Shows the part of the page for these files. */
 async function choose(sources) {
   if (!$("disk-stop").hidden) {
@@ -303,7 +342,20 @@ async function choose(sources) {
     return;
   }
   if (disks.some((d) => d.changed) && !confirm("Forget the changes to the disk?")) return;
-  const all = await Promise.all(Array.from(sources, readFile));
+  const chosen = await Promise.all(Array.from(sources, readFile));
+  let all;
+  try {
+    all = await unpack(chosen);
+  } catch (error) {
+    status(error.message, true);
+    return;
+  }
+  const zipped = chosen.find((f) => /\.zip$/i.test(f.name));
+  show(all, zipped?.name);
+}
+
+/** As `choose`, for files that are read. `zip` is where they came from, if a ZIP. */
+function show(all, zip) {
   const lengths = all.find((f) => /\.md5$/i.test(f.name));
   if (lengths) {
     sidLengths = lengths.data;
@@ -311,8 +363,8 @@ async function choose(sources) {
   }
   const rest = all.filter((f) => f !== lengths);
   if (!rest.length) return;
-  const chosen = rest[0];
-  const program = /\.(prg|p00|crt|d64|d71|d81|t64)$/i.test(chosen.name);
+  const first = rest[0];
+  const program = /\.(prg|p00|crt|d64|d71|d81|t64)$/i.test(first.name);
   const images = rest.filter((f) => isDisk(f.name));
   const tune = rest.some((f) => /\.(sid|m3u8?)$/i.test(f.name));
   if (working && !program) return; // it may be in use
@@ -322,14 +374,16 @@ async function choose(sources) {
   try {
     if (tune) {
       openSids(rest);
+    } else if (zip && rest.length > 1 && !rest.every((f) => isDisk(f.name))) {
+      listZip(zip, rest);
     } else if (program) {
       openDisks(images);
-      listProgram(images[0] ?? chosen);
+      listProgram(images[0] ?? first);
     } else {
-      file = chosen;
+      file = first;
       convert();
-      $("picture-name").textContent = chosen.name;
-      $("convert").hidden = !isPhoto(chosen.data);
+      $("picture-name").textContent = first.name;
+      $("convert").hidden = !isPhoto(first.data);
       $("picture").hidden = false;
     }
   } catch (error) {
@@ -562,6 +616,7 @@ function saveDisk() {
 
 function listProgram(chosen) {
   file = chosen;
+  $("run").hidden = false;
   $("file-name").textContent = file.name;
   const table = $("entries");
   table.replaceChildren();
@@ -582,6 +637,48 @@ function listProgram(chosen) {
     }
   }
   $("loaded").hidden = false;
+}
+
+// ---- links ----
+
+/** Opens the release after # in the address. It does not run it: anybody can make a link. */
+async function openLink() {
+  const address = location.hash.slice(1);
+  if (!/^https:\/\//i.test(address)) return;
+  const source = $("source");
+  source.href = address;
+  source.textContent = address;
+  $("from").hidden = false;
+  status("Getting the file...");
+  try {
+    const response = await fetch(`${RELAY}?url=${encodeURIComponent(address)}`, {
+      referrerPolicy: "no-referrer",
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const name = decodeURIComponent(response.headers.get("X-File-Name"));
+    status(`Got ${name}`);
+    await choose([new File([await response.blob()], name)]);
+  } catch (error) {
+    status(`The link cannot be opened: ${error.message}`, true);
+    return;
+  }
+  await reconnect();
+}
+
+/** Connects to a cartridge that the user has allowed before. */
+async function reconnect() {
+  if (serial.port || !("serial" in navigator)) return;
+  const ports = await navigator.serial.getPorts();
+  const port = ports.find((p) => p.getInfo().usbVendorId === FILTER.usbVendorId);
+  if (!port) return;
+  try {
+    await serial.open(port);
+    status("Connected");
+  } catch {
+    status("The cartridge is in use. Close other kff-rs tabs, then press Connect", true);
+  }
+  update();
 }
 
 // ---- wiring ----
@@ -717,3 +814,5 @@ openAcid();
 setInterval(showTime, 250);
 if (!("serial" in navigator)) $("unsupported").hidden = false;
 update();
+addEventListener("hashchange", openLink);
+openLink();

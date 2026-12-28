@@ -1,0 +1,12 @@
+// The relay of the web page. Deploy from this folder:
+//   npx wrangler deploy
+//   npx wrangler secret put ITCH_API_KEY   (for itch.io)
+{
+  "name": "kff-relay",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "kff-relay.shinynewthings.net", "custom_domain": true }],
+  "workers_dev": false,
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }],
+  "observability": { "enabled": true }
+}

@@ -10,6 +10,19 @@ preview, except NUFLI. A PRG, P00 or CRT that you drop on the page runs at once,
 when the cartridge is connected.
 If the page disconnects when a CRT starts, press the menu button on the cartridge, then *Connect*.
 
+A ZIP file is unpacked. If it has several files, choose one of them.
+
+## Links
+
+`https://www.shinynewthings.net/kff-rs/#` followed by the address of a release gets its file:
+
+- a CSDb release, `https://csdb.dk/release/?id=…`, for about two weeks after it was added
+- a Pouët production, `https://www.pouet.net/prod.php?which=…`, if it has such a CSDb release
+- a free C64 game on itch.io, `https://name.itch.io/game`
+
+The page does not run it: press *Run*. Such a file comes through a small relay
+([`relay/`](../relay/worker.js)), as CSDb and itch.io do not let a web page read their files.
+
 The C64 has to show the cartridge launcher. After a program has started, press *Reset to menu*
 before you send another. Pictures, SID files and the bass line do that themselves after one another.
 
@@ -26,7 +39,7 @@ that can open folders. In Brave, turn on `brave://flags/#file-system-access-api`
 `term`, `debug`, `test FILE` and `midi` are only in `kff`.
 
 It uses [Web Serial](https://developer.mozilla.org/docs/Web/API/Web_Serial_API):
-Chrome, Edge or Opera on a computer. Safari does not support it. Your files stay
+Chrome, Edge or Opera on a computer. Safari does not support it. Your own files stay
 in the browser.
 
 Web Serial rather than WebUSB, because macOS already uses its serial driver for

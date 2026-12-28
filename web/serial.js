@@ -1,6 +1,6 @@
 // Web Serial wrapper with the read/write methods the WASM code expects.
 
-const FILTER = { usbVendorId: 0x0483, usbProductId: 0x5740 };
+export const FILTER = { usbVendorId: 0x0483, usbProductId: 0x5740 };
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function withTimeout(promise, ms, message) {

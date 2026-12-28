@@ -143,6 +143,14 @@ command <-> pty <-> vt100 crate -> render() -> diff() -> USB -> term.s pokes mem
   `debug-vice.prg`, `midi-vice.prg`, `serve-vice.prg` and `sid-vice.prg` with the `.prg`. To test the others in VICE, build with
   `--asm-define ACIA` (see `usb.inc`) and connect the 6551 like `vice.rs` does.
 
+## Links and the relay
+
+`…/kff-rs/#<release address>` gets a file through `relay/worker.js`, a Cloudflare Worker at
+`kff-relay.shinynewthings.net`. It takes release addresses only, never file addresses, so keep it that
+way. CSDb release pages have a check against robots: only its RSS feed is used. itch.io needs the
+secret `ITCH_API_KEY` (locally in `relay/.dev.vars`). Deploy by hand, see `relay/wrangler.jsonc`.
+A link never runs a file by itself. Test with `node --test tests/*.test.mjs relay/*.test.mjs`.
+
 ## Keyboard overlays
 
 `docs/keycard.py` draws the printable overlays: one for `term`, one for `acid` and `midi`. After

@@ -18,3 +18,7 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo clippy -p kff-web --target wasm32-unknown-unknown --locked -- -D warnings
       - run: cargo test --locked
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test tests/*.test.mjs relay/*.test.mjs
