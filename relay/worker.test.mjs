@@ -99,6 +99,24 @@ test("an itch.io game that has moved", async () => {
   assert.match(got.text, /costs money/);
 });
 
+test("screenshots", async () => {
+  const shot = async (address, pages) => {
+    globalThis.fetch = async (url) => {
+      const [status, body] = pages[url] ?? [404, ""];
+      return new Response(body, { status });
+    };
+    const response = await worker.fetch(new Request(`https://relay.test/?image=${encodeURIComponent(address)}`), {});
+    return response.headers.get("Location") ?? response.headers.get("Content-Type");
+  };
+  const gif = "https://csdb.dk/gfx/releases/266000/266308.gif";
+  assert.equal(await shot("https://csdb.dk/release/?id=266308", { [gif]: [200, ""] }), gif);
+  const cover = "https://img.itch.zone/a.png";
+  assert.equal(await shot("https://a.itch.io/g", { "https://a.itch.io/g/data.json": [200, JSON.stringify({ cover_image: cover })] }), cover);
+  const elsewhere = { "https://api.pouet.net/v1/prod/?id=7": [200, '{"prod":{"screenshot":"https://example.com/x.png"}}'] };
+  assert.equal(await shot("https://www.pouet.net/prod.php?which=7", elsewhere), "image/gif");
+  assert.equal(await shot("https://example.com/", {}), "image/gif");
+});
+
 test("too large a file, and too many requests", async () => {
   const file = `${FILES}/11/Lazy%20Elf%20%2B1D%20%5BShadow%5D%20(x).d64`;
   const large = await ask("https://csdb.dk/release/?id=1", { [file]: [200, new Uint8Array((16 << 20) + 1)] });

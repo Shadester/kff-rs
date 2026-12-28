@@ -1,6 +1,7 @@
 // Gets C64 files for the web page, which cannot read them itself: CSDb does not
 // allow it, and itch.io needs a key. GET /?url=<address of a release> answers
-// with the file, and its name in X-File-Name.
+// with the file, and its name in X-File-Name. GET /?image=<address> goes to the
+// screenshot of the release, or gives an empty picture if it has none.
 // Not an open proxy: it takes the addresses of releases only, never of files.
 
 const PAGE = "https://www.shinynewthings.net";
@@ -69,13 +70,17 @@ async function pouet(id) {
   return csdb(release);
 }
 
-async function itch(page, key) {
+async function itchGame(page) {
   let data = await get(`${page}/data.json`);
   // A game that has moved to another user.
   const moved = data.headers.get("Location");
   if (moved && /^https:\/\/[a-z0-9_-]+\.itch\.io\/[\w-]+\/data\.json$/.test(moved)) data = await get(moved);
   if (data.status !== 200) throw new Refused("itch.io moved the page", 502);
-  const game = await data.json();
+  return data.json();
+}
+
+async function itch(page, key) {
+  const game = await itchGame(page);
   if (!game.tags?.some((t) => t === "commodore-64" || t === "c64")) {
     throw new Refused("this is not a C64 game");
   }
@@ -102,8 +107,8 @@ async function itch(page, key) {
   return { name: file.filename, response };
 }
 
-/** Finds the file of the release at `address`. */
-function find(address, env) {
+/** Which release `address` is: { csdb: id }, { pouet: id } or { itch: page }. */
+function release(address) {
   let url;
   try {
     url = new URL(address);
@@ -113,16 +118,52 @@ function find(address, env) {
   const { hostname, pathname, searchParams } = url;
   const id = (name) => (/^[1-9]\d{0,8}$/.test(searchParams.get(name)) ? searchParams.get(name) : null);
   if (/^(www\.)?csdb\.dk$/.test(hostname) && /^\/release\/(index\.php)?$/.test(pathname) && id("id")) {
-    return csdb(id("id"));
+    return { csdb: id("id") };
   }
   if (/^(www\.)?pouet\.net$/.test(hostname) && pathname === "/prod.php" && id("which")) {
-    return pouet(id("which"));
+    return { pouet: id("which") };
   }
   const game = pathname.match(/^\/([\w-]+)\/?$/)?.[1];
-  if (/^[a-z0-9_-]+\.itch\.io$/.test(hostname) && game) {
-    return itch(`https://${hostname}/${game}`, env.ITCH_API_KEY);
-  }
+  if (/^[a-z0-9_-]+\.itch\.io$/.test(hostname) && game) return { itch: `https://${hostname}/${game}` };
   throw new Refused("only releases on CSDb, Pouët and itch.io can be opened", 400);
+}
+
+/** The address of a screenshot, if the release has one. */
+async function screenshot({ csdb, pouet, itch }) {
+  if (csdb) {
+    // Always this address, so it works for old releases too.
+    const base = `https://csdb.dk/gfx/releases/${Math.floor(csdb / 1000) * 1000}/${csdb}.`;
+    for (const ext of ["png", "gif", "jpg"]) {
+      const found = await fetch(base + ext, { method: "HEAD", headers: { "User-Agent": "kff-relay" } });
+      if (found.status === 200) return base + ext;
+    }
+    return null;
+  }
+  let image;
+  if (pouet) {
+    const { prod } = await (await getPage(`https://api.pouet.net/v1/prod/?id=${pouet}`)).json();
+    image = prod?.screenshot;
+  } else {
+    const game = await itchGame(itch);
+    image = game.screenshots?.[0] ?? game.cover_image;
+  }
+  const hosts = /^https:\/\/(content\.pouet\.net|img\.itch\.zone)\//;
+  return hosts.test(image) ? image : null;
+}
+
+// One transparent dot, so a release without a screenshot shows nothing.
+const EMPTY = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"), (c) => c.charCodeAt(0));
+
+async function image(address) {
+  let found = null;
+  try {
+    found = await screenshot(release(address));
+  } catch (error) {
+    if (!(error instanceof Refused)) console.error(error);
+  }
+  const headers = { "Cache-Control": "public, max-age=86400" };
+  if (found) return new Response(null, { status: 302, headers: { ...headers, Location: found } });
+  return new Response(EMPTY, { headers: { ...headers, "Content-Type": "image/gif" } });
 }
 
 async function read(response) {
@@ -148,12 +189,19 @@ export default {
     };
     try {
       if (request.method !== "GET") throw new Refused("GET only", 405);
+      const params = new URL(request.url).searchParams;
+      // Before the limit: a mail program asks for all of them at once.
+      if (params.has("image")) return image(params.get("image"));
       const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
       if (env.LIMIT && !(await env.LIMIT.limit({ key: visitor })).success) {
         throw new Refused("too many files at once; wait a minute", 429);
       }
-      const address = new URL(request.url).searchParams.get("url");
-      const { name, response } = await find(address ?? "", env);
+      const found = release(params.get("url") ?? "");
+      const { name, response } = found.csdb
+        ? await csdb(found.csdb)
+        : found.pouet
+          ? await pouet(found.pouet)
+          : await itch(found.itch, env.ITCH_API_KEY);
       return new Response(await read(response), {
         headers: {
           ...cors,

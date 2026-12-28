@@ -149,7 +149,8 @@ command <-> pty <-> vt100 crate -> render() -> diff() -> USB -> term.s pokes mem
 `kff-relay.shinynewthings.net`. It takes release addresses only, never file addresses, so keep it that
 way. CSDb release pages have a check against robots: only its RSS feed is used. itch.io needs the
 secret `ITCH_API_KEY` (locally in `relay/.dev.vars`). Deploy by hand, see `relay/wrangler.jsonc`.
-A link never runs a file by itself. Test with `node --test tests/*.test.mjs relay/*.test.mjs`.
+`?image=<release address>` redirects to its screenshot; the newsletter
+uses it, so keep it working. A link never runs a file by itself. Test with `node --test tests/*.test.mjs relay/*.test.mjs`.
 
 ## Keyboard overlays
 
